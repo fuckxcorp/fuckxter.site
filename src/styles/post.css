@@ -1227,7 +1227,8 @@ html body .thread-list .thread-more::before {
   width: 80px;
   height: 80px;
 }
-.reply-media-tile img {
+.reply-media-tile img,
+.reply-media-tile video {
   width: 100%;
   height: 100%;
   object-fit: cover;
@@ -1253,7 +1254,8 @@ html body .thread-list .thread-more::before {
 .reply-media {
   margin-block: 0.65rem;
 }
-.reply-media .media-image {
+.reply-media .media-image,
+.reply-media .media-video {
   max-height: 320px;
 }
 

@@ -198,7 +198,7 @@ const mount = async () => {
       const actorMeta = el("span", "notice-actor-handle");
       actorMeta.textContent = notice.actor
         ? `@${notice.actor.handle}`
-        : "FuckXter 官方通知";
+        : "FXTeR 官方通知";
       if (notice.actor) actorMeta.dataset.noTranslate = "";
       const time = el("time", "notice-time");
       time.dateTime = notice.createdAt;

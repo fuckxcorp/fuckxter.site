@@ -130,6 +130,163 @@
   object-fit: contain;
 }
 
+.user-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0 0.25rem;
+}
+
+.user-search-form {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1 1 240px;
+  min-width: 0;
+  height: 40px;
+  padding: 0 0.85rem;
+  border: 0;
+  border-radius: 12px;
+  background: var(--user-surface, #f5f5f7);
+  transition: background 150ms ease;
+}
+
+.user-search-form:focus-within {
+  background: color-mix(in srgb, var(--user-surface, #f5f5f7) 92%, #003d84);
+}
+
+.user-tool-icon {
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+.user-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-strong);
+  font-size: 0.88rem;
+  outline: none;
+}
+
+.user-search-input::placeholder {
+  color: var(--color-text-muted);
+}
+
+.user-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.user-tool-clear {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--color-text-muted) 18%, transparent);
+  color: var(--color-text-strong);
+  font-size: 0.95rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.user-tool-clear[hidden] {
+  display: none;
+}
+
+.user-tool-clear:hover {
+  background: color-mix(in srgb, var(--color-text-muted) 30%, transparent);
+}
+
+.user-date-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.48rem;
+  flex: none;
+  height: 40px;
+  padding: 0 0.8rem;
+  border: 0;
+  border-radius: 12px;
+  background: var(--user-surface, #f5f5f7);
+  color: var(--color-text-strong);
+  font-size: 0.84rem;
+  cursor: pointer;
+  transition: background 150ms ease;
+}
+
+.user-date-jump:focus-within,
+.user-date-jump:hover {
+  background: color-mix(in srgb, var(--user-surface, #f5f5f7) 92%, #003d84);
+}
+
+.user-date-label {
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.user-date-input {
+  border: 0;
+  background: transparent;
+  color: var(--color-text-strong);
+  font: inherit;
+  font-size: 0.84rem;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  cursor: pointer;
+}
+
+.user-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: -0.25rem 0.25rem 0;
+  padding: 0.55rem 0.9rem;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--user-surface, #f5f5f7) 90%, #003d84);
+  font-size: 0.82rem;
+}
+
+.user-filter-bar[hidden] {
+  display: none;
+}
+
+.user-filter-summary {
+  color: var(--color-text-strong);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.user-filter-reset {
+  flex: none;
+  padding: 0.28rem 0.72rem;
+  border: 0;
+  border-radius: 0;
+  background: var(--ink);
+  color: var(--ink-text);
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  clip-path: polygon(5px 0, 100% 0, calc(100% - 5px) 100%, 0 100%);
+  transition: background 140ms ease;
+}
+
+.user-filter-reset:hover,
+.user-filter-reset:focus-visible {
+  background: #003d84;
+  color: #ffffff;
+  outline: none;
+}
+
 .user-posts {
   display: flex;
   flex: 1 1 auto;
@@ -559,8 +716,10 @@ html:has(.avatar-dialog[open]) {
     grid-template-areas:
       "banner"
       "profile"
+      "tools"
+      "filter"
       "posts";
-    grid-template-rows: auto auto auto;
+    grid-template-rows: auto auto auto auto auto;
     gap: 1rem;
     width: 98%;
     height: auto;
@@ -583,6 +742,16 @@ html:has(.avatar-dialog[open]) {
     min-height: 0;
     max-height: none;
     overflow: visible;
+  }
+
+  .user-tools {
+    grid-area: tools;
+    padding: 0;
+  }
+
+  .user-filter-bar {
+    grid-area: filter;
+    margin: 0;
   }
 
   .user-posts {

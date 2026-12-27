@@ -1,3 +1,5 @@
+import { pauseAllInlineVideos, resumeVisibleInlineVideos } from "./dom";
+
 interface Spring {
   x: number;
   v: number;
@@ -33,52 +35,220 @@ const FULL_QUAD: Quad = [
   [0, 100],
 ];
 
-// 與 global.css 中漫畫分格完全一致的四頂點斜切多邊形（百分比座標）
+// 與 global.css 中漫畫分格完全一致的局部四頂點斜切多邊形（百分比座標）
 const COMIC_3_POLYS: readonly Quad[] = [
   [
     [0, 0],
-    [53.4, 0],
-    [43.4, 100],
+    [100, 0],
+    [81.31, 100],
     [0, 100],
   ],
   [
-    [54.6, 0],
+    [9.54, 0],
     [100, 0],
-    [100, 45.2],
-    [49.3, 52.2],
+    [100, 88.57],
+    [0, 100],
   ],
   [
-    [49.3, 53.8],
-    [100, 46.8],
+    [9.01, 11.54],
+    [100, 0],
     [100, 100],
-    [44.6, 100],
+    [0, 100],
   ],
 ];
 
 const COMIC_4_POLYS: readonly Quad[] = [
   [
     [0, 0],
-    [54.4, 0],
-    [49.1, 52.2],
-    [0, 45.2],
-  ],
-  [
-    [55.6, 0],
     [100, 0],
-    [100, 39.2],
-    [50.9, 46.2],
+    [90, 100],
+    [0, 88.35],
   ],
   [
-    [0, 46.8],
-    [49.1, 53.8],
-    [44.4, 100],
+    [11.16, 0],
+    [100, 0],
+    [100, 100],
+    [0, 90.53],
+  ],
+  [
+    [0, 0],
+    [100, 11.32],
+    [89.25, 100],
     [0, 100],
   ],
   [
-    [50.9, 47.8],
-    [100, 40.8],
+    [9.67, 0],
+    [100, 11.51],
     [100, 100],
-    [45.6, 100],
+    [0, 100],
+  ],
+];
+
+const COMIC_5_POLYS: readonly Quad[] = [
+  [
+    [0, 0],
+    [100, 0],
+    [89.36, 94.1],
+    [0, 100],
+  ],
+  [
+    [12.4, 0],
+    [100, 0],
+    [100, 93.97],
+    [0, 100],
+  ],
+  [
+    [0, 3.83],
+    [100, 0],
+    [84.08, 100],
+    [0, 100],
+  ],
+  [
+    [12.56, 4.07],
+    [100, 0],
+    [87.44, 100],
+    [0, 100],
+  ],
+  [
+    [13.74, 3.54],
+    [100, 0],
+    [100, 100],
+    [0, 100],
+  ],
+];
+
+const COMIC_6_POLYS: readonly Quad[] = [
+  [
+    [0, 0],
+    [100, 0],
+    [85.88, 100],
+    [0, 96.28],
+  ],
+  [
+    [13.23, 0],
+    [100, 0],
+    [86.77, 100],
+    [0, 96.15],
+  ],
+  [
+    [14.53, 0],
+    [100, 0],
+    [100, 100],
+    [0, 96.12],
+  ],
+  [
+    [0, 0],
+    [85.03, 3.32],
+    [100, 100],
+    [0, 100],
+  ],
+  [
+    [0, 0],
+    [86.77, 3.98],
+    [100, 100],
+    [13.23, 100],
+  ],
+  [
+    [0, 0],
+    [100, 4.6],
+    [100, 100],
+    [13.74, 100],
+  ],
+];
+
+const COMIC_7_POLYS: readonly Quad[] = [
+  [
+    [0, 0],
+    [100, 0],
+    [90.81, 94.07],
+    [0, 100],
+  ],
+  [
+    [10.12, 0],
+    [100, 0],
+    [100, 93.69],
+    [0, 100],
+  ],
+  [
+    [0, 3.65],
+    [85.88, 0],
+    [100, 100],
+    [0, 95.75],
+  ],
+  [
+    [0, 3.64],
+    [86.77, 0],
+    [100, 100],
+    [13.23, 96.36],
+  ],
+  [
+    [0, 3.56],
+    [100, 0],
+    [100, 100],
+    [14.53, 96.96],
+  ],
+  [
+    [0, 0],
+    [100, 5.69],
+    [89.45, 100],
+    [0, 100],
+  ],
+  [
+    [8.87, 0],
+    [100, 6.55],
+    [100, 100],
+    [0, 100],
+  ],
+];
+
+const COMIC_8_POLYS: readonly Quad[] = [
+  [
+    [0, 0],
+    [100, 0],
+    [85.47, 100],
+    [0, 97.26],
+  ],
+  [
+    [13.23, 0],
+    [100, 0],
+    [86.77, 100],
+    [0, 97.04],
+  ],
+  [
+    [14.12, 0],
+    [100, 0],
+    [100, 100],
+    [0, 96.91],
+  ],
+  [
+    [0, 0],
+    [90.64, 4.18],
+    [100, 93.84],
+    [0, 100],
+  ],
+  [
+    [0, 0],
+    [100, 4.87],
+    [100, 94.15],
+    [9.92, 100],
+  ],
+  [
+    [0, 3.97],
+    [100, 0],
+    [84.57, 100],
+    [0, 100],
+  ],
+  [
+    [13.23, 3.86],
+    [100, 0],
+    [86.77, 100],
+    [0, 100],
+  ],
+  [
+    [13.37, 3.67],
+    [100, 0],
+    [100, 100],
+    [0, 100],
   ],
 ];
 
@@ -160,34 +330,37 @@ interface FlipState {
   startPoly: Quad | null;
 }
 
+const COMIC_POLYS: Record<string, readonly Quad[]> = {
+  "3": COMIC_3_POLYS,
+  "4": COMIC_4_POLYS,
+  "5": COMIC_5_POLYS,
+  "6": COMIC_6_POLYS,
+  "7": COMIC_7_POLYS,
+  "8": COMIC_8_POLYS,
+  "9": COMIC_9_POLYS,
+};
+
+type ViewerMediaElement = HTMLImageElement | HTMLVideoElement;
+
+function getNaturalSize(el: ViewerMediaElement): { w: number; h: number } {
+  if (el instanceof HTMLVideoElement) {
+    return { w: el.videoWidth, h: el.videoHeight };
+  }
+  return { w: el.naturalWidth, h: el.naturalHeight };
+}
+
 function getSourceGeometry(
-  source: HTMLImageElement,
+  source: ViewerMediaElement,
 ): { box: Box; poly: Quad | null; isCover: boolean } | null {
   if (!source.isConnected) return null;
   const comicList = source.closest<HTMLElement>(".media-list.is-comic");
   const mediaItem = source.closest<HTMLElement>(".media");
   if (comicList && mediaItem) {
-    const count = comicList.dataset.comicCount;
-    if (count === "3" || count === "4") {
+    const count = comicList.dataset.comicCount ?? "";
+    const polys = COMIC_POLYS[count];
+    if (polys) {
       const index = [...comicList.children].indexOf(mediaItem);
-      const poly =
-        (count === "3" ? COMIC_3_POLYS[index] : COMIC_4_POLYS[index]) ?? null;
-      const listRect = comicList.getBoundingClientRect();
-      if (poly && listRect.width > 0 && listRect.height > 0) {
-        return {
-          box: {
-            left: listRect.left,
-            top: listRect.top,
-            width: listRect.width,
-            height: listRect.height,
-          },
-          poly,
-          isCover: true,
-        };
-      }
-    } else if (count === "9") {
-      const index = [...comicList.children].indexOf(mediaItem);
-      const poly = COMIC_9_POLYS[index] ?? null;
+      const poly = polys[index] ?? null;
       const rect = mediaItem.getBoundingClientRect();
       if (poly && rect.width > 0 && rect.height > 0) {
         return {
@@ -231,14 +404,17 @@ function getSourceGeometry(
   };
 }
 
-function measureViewerImageBox(image: HTMLImageElement, isTall: boolean): Box {
-  const prevTransform = image.style.transform;
-  const prevClip = image.style.clipPath;
-  image.style.transform = "none";
-  image.style.clipPath = "none";
-  const rect = image.getBoundingClientRect();
-  image.style.transform = prevTransform;
-  image.style.clipPath = prevClip;
+function measureViewerMediaBox(
+  media: ViewerMediaElement,
+  isTall: boolean,
+): Box {
+  const prevTransform = media.style.transform;
+  const prevClip = media.style.clipPath;
+  media.style.transform = "none";
+  media.style.clipPath = "none";
+  const rect = media.getBoundingClientRect();
+  media.style.transform = prevTransform;
+  media.style.clipPath = prevClip;
   if (rect.width > 16 && rect.height > 16) {
     return {
       left: rect.left,
@@ -251,9 +427,9 @@ function measureViewerImageBox(image: HTMLImageElement, isTall: boolean): Box {
   const vh = window.innerHeight;
   const maxW = Math.max(120, vw - 32);
   const maxH = Math.max(120, vh - 64);
-  const ratio =
-    (image.naturalWidth || maxW) / Math.max(1, image.naturalHeight || maxH);
-  let width = Math.min(image.naturalWidth || maxW, maxW);
+  const { w: natW, h: natH } = getNaturalSize(media);
+  const ratio = (natW || maxW) / Math.max(1, natH || maxH);
+  let width = Math.min(natW || maxW, maxW);
   let height = width / ratio;
   if (!isTall && height > maxH) {
     height = maxH;
@@ -268,14 +444,14 @@ function measureViewerImageBox(image: HTMLImageElement, isTall: boolean): Box {
 }
 
 function computeFlipState(
-  source: HTMLImageElement | null,
-  viewerImage: HTMLImageElement,
+  source: ViewerMediaElement | null,
+  viewerMedia: ViewerMediaElement,
   isTall: boolean,
 ): FlipState {
   const geom = source ? getSourceGeometry(source) : null;
   if (!geom) return { dx: 0, dy: 24, scale: 0.9, startPoly: null };
   const from = geom.box;
-  const to = measureViewerImageBox(viewerImage, isTall);
+  const to = measureViewerMediaBox(viewerMedia, isTall);
   const dx = from.left + from.width / 2 - (to.left + to.width / 2);
   const dy = from.top + from.height / 2 - (to.top + to.height / 2);
   const sx = from.width / Math.max(1, to.width);
@@ -298,6 +474,78 @@ function interpolateQuad(start: Quad, progress: number): string {
   return `polygon(${pts.join(", ")})`;
 }
 
+interface MorphState {
+  ghost: HTMLImageElement;
+  fromW: number;
+  fromH: number;
+  toW: number;
+  toH: number;
+  cx: number;
+  cy: number;
+  delta: number;
+  spring: Spring;
+  rafId: number;
+  lastTime: number;
+}
+
+function fitTargetDimensions(
+  natW: number,
+  natH: number,
+  isTall: boolean,
+  hasHigherRes: boolean,
+): { width: number; height: number } | null {
+  if (natW <= 0 || natH <= 0) return null;
+  const maxW = Math.max(120, window.innerWidth - 32);
+  const maxH = Math.max(120, window.innerHeight - 64);
+  const ratio = natW / natH;
+  // 若有高清原圖（preview=640 → 原圖），先按原比例鋪至視窗可容納尺寸，避免原圖載完瞬間從 640px 跳大
+  let width = hasHigherRes ? maxW : Math.min(natW, maxW);
+  let height = width / ratio;
+  if (!isTall && height > maxH) {
+    height = maxH;
+    width = height * ratio;
+  }
+  return { width, height };
+}
+
+function applyFittedBox(
+  media: ViewerMediaElement,
+  natW: number,
+  natH: number,
+  isTall: boolean,
+  hasHigherRes: boolean,
+): void {
+  const fitted = fitTargetDimensions(natW, natH, isTall, hasHigherRes);
+  if (!fitted) {
+    media.style.width = "";
+    media.style.height = "";
+    return;
+  }
+  media.style.width = `${fitted.width.toFixed(2)}px`;
+  media.style.height = `${fitted.height.toFixed(2)}px`;
+}
+
+function applyMorphFrame(
+  element: ViewerMediaElement,
+  baseW: number,
+  baseH: number,
+  curW: number,
+  curH: number,
+  shiftX: number,
+  opacity: number,
+): void {
+  const safeW = Math.max(1, baseW);
+  const safeH = Math.max(1, baseH);
+  // 保持媒體原比例絕不拉扯，等比微調至剛好覆蓋當前漸變視窗框，再用局部 clip-path 精準切齊外框
+  const scale = Math.max(curW / safeW, curH / safeH);
+  const insetX = Math.max(0, (safeW - curW / scale) / 2);
+  const insetY = Math.max(0, (safeH - curH / scale) / 2);
+  const radius = 6 / Math.max(0.25, scale);
+  element.style.transform = `translate3d(${shiftX.toFixed(2)}px, 0, 0) scale(${scale.toFixed(4)})`;
+  element.style.clipPath = `inset(${insetY.toFixed(2)}px ${insetX.toFixed(2)}px round ${radius.toFixed(2)}px)`;
+  element.style.opacity = Math.max(0, Math.min(1, opacity)).toFixed(4);
+}
+
 let mounted = false;
 
 export function installMediaViewer(): void {
@@ -312,26 +560,76 @@ export function installMediaViewer(): void {
   let rafId = 0;
   let lastTime = 0;
   let loadToken = 0;
-  let group: HTMLImageElement[] = [];
+  let group: ViewerMediaElement[] = [];
   let activeIndex = 0;
   let currentFlip: FlipState = { dx: 0, dy: 24, scale: 0.9, startPoly: null };
   let activeDialog: HTMLDialogElement | null = null;
   let activeBg: HTMLElement | null = null;
   let activeImage: HTMLImageElement | null = null;
-  let stepAnim: Animation | null = null;
+  let activeVideo: HTMLVideoElement | null = null;
+  let activeStage: ViewerMediaElement | null = null;
+  let morph: MorphState | null = null;
   let touchStartX = 0;
   let touchStartY = 0;
+  const preloadedUrls = new Set<string>();
 
   const getViewer = () =>
     document.querySelector<HTMLDialogElement>("[data-media-viewer]");
 
   const getControls = (viewer: HTMLDialogElement) => ({
     bg: viewer.querySelector<HTMLElement>("[data-viewer-bg]"),
-    image: viewer.querySelector<HTMLImageElement>("img"),
+    image: viewer.querySelector<HTMLImageElement>(
+      "img:not(.media-viewer-ghost)",
+    ),
+    video: viewer.querySelector<HTMLVideoElement>("[data-viewer-video]"),
     prev: viewer.querySelector<HTMLButtonElement>("[data-viewer-prev]"),
     next: viewer.querySelector<HTMLButtonElement>("[data-viewer-next]"),
     counter: viewer.querySelector<HTMLElement>("[data-viewer-counter]"),
   });
+
+  const resetStageStyles = (el: ViewerMediaElement | null) => {
+    if (!el) return;
+    el.style.transform = "";
+    el.style.clipPath = "";
+    el.style.opacity = "";
+    el.style.width = "";
+    el.style.height = "";
+  };
+
+  const stopViewerVideo = (video: HTMLVideoElement | null) => {
+    if (!video) return;
+    video.pause();
+    video.removeAttribute("src");
+    video.load();
+    video.hidden = true;
+    resetStageStyles(video);
+  };
+
+  const cancelMorph = () => {
+    if (!morph) return;
+    if (morph.rafId) cancelAnimationFrame(morph.rafId);
+    morph.ghost.remove();
+    morph = null;
+    if (activeStage && open && !rafId) {
+      activeStage.style.transform = "";
+      activeStage.style.clipPath = "";
+      activeStage.style.opacity = "1";
+    }
+  };
+
+  const preloadAdjacent = () => {
+    for (const offset of [-1, 1]) {
+      const neighbor = group[activeIndex + offset];
+      if (!neighbor || neighbor instanceof HTMLVideoElement) continue;
+      const url =
+        neighbor.dataset.fullSrc || neighbor.currentSrc || neighbor.src;
+      if (!url || preloadedUrls.has(url)) continue;
+      preloadedUrls.add(url);
+      const loader = new Image();
+      loader.referrerPolicy = "no-referrer";
+      loader.src = url;
+    }
+  };
 
   const syncGalleryControls = (viewer: HTMLDialogElement) => {
     const { prev, next, counter } = getControls(viewer);
@@ -352,47 +650,128 @@ export function installMediaViewer(): void {
 
   const applySourceToViewer = (
     viewer: HTMLDialogElement,
-    source: HTMLImageElement,
+    source: ViewerMediaElement,
   ) => {
-    const { image } = getControls(viewer);
+    const { image, video } = getControls(viewer);
     if (!image) return;
     const token = ++loadToken;
+
+    if (source instanceof HTMLVideoElement && video) {
+      image.hidden = true;
+      resetStageStyles(image);
+      image.removeAttribute("src");
+      image.alt = "";
+
+      viewer.classList.remove("is-tall", "is-hdr");
+      video.classList.remove("is-image-error");
+      video.hidden = false;
+      activeStage = video;
+
+      const videoSrc =
+        source.dataset.fullSrc || source.currentSrc || source.src;
+      const startTime = Number.isFinite(source.currentTime)
+        ? source.currentTime
+        : 0;
+      const natW = source.videoWidth;
+      const natH = source.videoHeight;
+      applyFittedBox(video, natW, natH, false, false);
+
+      video.src = videoSrc;
+      video.loop = true;
+      video.controls = true;
+      video.playsInline = true;
+      video.muted = false;
+      video.setAttribute(
+        "aria-label",
+        source.getAttribute("aria-label") || "视频预览",
+      );
+
+      const syncAndPlay = () => {
+        if (token !== loadToken || !viewer.open || !open) return;
+        applyFittedBox(
+          video,
+          video.videoWidth,
+          video.videoHeight,
+          false,
+          false,
+        );
+        if (
+          startTime > 0.05 &&
+          Number.isFinite(video.duration) &&
+          startTime < video.duration
+        ) {
+          try {
+            video.currentTime = startTime;
+          } catch {}
+        }
+      };
+      video.addEventListener("loadedmetadata", syncAndPlay, { once: true });
+      if (video.readyState >= 1) syncAndPlay();
+
+      void video.play().catch(() => {
+        if (token !== loadToken || !viewer.open || !open) return;
+        video.muted = true;
+        void video.play().catch(() => {});
+      });
+      preloadAdjacent();
+      return;
+    }
+
+    stopViewerVideo(video);
+    image.hidden = false;
+    activeStage = image;
+    const imgSource = source as HTMLImageElement;
     const isTall =
-      Boolean(source.closest(".media.is-tall")) ||
-      (source.naturalWidth > 0 &&
-        source.naturalHeight > source.naturalWidth * 2);
-    const isHdr = Boolean(source.closest(".media.is-hdr"));
+      Boolean(imgSource.closest(".media.is-tall")) ||
+      (imgSource.naturalWidth > 0 &&
+        imgSource.naturalHeight > imgSource.naturalWidth * 2);
+    const isHdr = Boolean(imgSource.closest(".media.is-hdr"));
 
     image.classList.remove("is-image-error");
     viewer.classList.toggle("is-tall", isTall);
     viewer.classList.toggle("is-hdr", isHdr);
-    image.alt = source.alt;
+    image.alt = imgSource.alt;
 
-    const quickSrc = source.currentSrc || source.src;
-    const fullSrc = source.dataset.fullSrc || quickSrc;
+    const quickSrc = imgSource.currentSrc || imgSource.src;
+    const fullSrc = imgSource.dataset.fullSrc || quickSrc;
+    const hasHigherRes = Boolean(fullSrc && fullSrc !== quickSrc);
+    applyFittedBox(
+      image,
+      imgSource.naturalWidth,
+      imgSource.naturalHeight,
+      isTall,
+      hasHigherRes,
+    );
     image.src = quickSrc;
 
-    if (fullSrc && fullSrc !== quickSrc) {
+    if (hasHigherRes) {
       const preloader = new Image();
       preloader.referrerPolicy = "no-referrer";
       preloader.onload = () => {
         if (token !== loadToken || !viewer.open || !open) return;
-        image.src = fullSrc;
-        if (
+        const tallNow =
           preloader.naturalWidth > 0 &&
-          preloader.naturalHeight > preloader.naturalWidth * 2
-        ) {
-          viewer.classList.add("is-tall");
-        }
+          preloader.naturalHeight > preloader.naturalWidth * 2;
+        if (tallNow) viewer.classList.add("is-tall");
+        // 若原圖實際寬度小於視窗上限，按真實解析度收斂，避免小圖過度放大
+        applyFittedBox(
+          image,
+          preloader.naturalWidth,
+          preloader.naturalHeight,
+          isTall || tallNow,
+          false,
+        );
+        image.src = fullSrc;
       };
       preloader.src = fullSrc;
     }
+    preloadAdjacent();
   };
 
   const renderFrame = () => {
     const bg = activeBg;
-    const image = activeImage;
-    if (!image) return;
+    const stage = activeStage;
+    if (!stage) return;
     const p = Math.max(0, Math.min(1, posSpring.x));
     const cp = Math.max(0, Math.min(1, clipSpring.x));
     const rest = 1 - p;
@@ -401,31 +780,31 @@ export function installMediaViewer(): void {
     const sc = currentFlip.scale + (1 - currentFlip.scale) * p;
 
     if (bg) bg.style.opacity = p.toFixed(4);
-    image.style.transform =
+    stage.style.transform =
       rest > 0.001
         ? `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${sc.toFixed(4)})`
         : "";
 
     // 若來源為漫畫斜切格，由該格的真實四邊形非線性平滑補全展開為完整矩形（收回時再摺回原斜切格）
     if (currentFlip.startPoly && cp < 0.998) {
-      image.style.clipPath = interpolateQuad(currentFlip.startPoly, cp);
+      stage.style.clipPath = interpolateQuad(currentFlip.startPoly, cp);
     } else {
-      image.style.clipPath = "";
+      stage.style.clipPath = "";
     }
 
     // 展開瞬間已與原圖重疊直接滿不透明，收回貼回原格尾段平滑淡隱無斷層
     const alpha = open
       ? Math.min(1, p * 5 + 0.35)
       : Math.max(0, Math.min(1, p * 3.5));
-    image.style.opacity = alpha.toFixed(4);
+    stage.style.opacity = alpha.toFixed(4);
   };
 
   const finishClose = () => {
     const viewer = activeDialog;
     const bg = activeBg;
     const image = activeImage;
-    stepAnim?.cancel();
-    stepAnim = null;
+    const video = activeVideo;
+    cancelMorph();
     document.documentElement.classList.remove("viewer-open");
     if (viewer) {
       viewer.classList.remove("is-visible", "is-tall", "is-hdr");
@@ -433,17 +812,20 @@ export function installMediaViewer(): void {
     }
     if (bg) bg.style.opacity = "0";
     if (image) {
-      image.style.transform = "";
-      image.style.clipPath = "";
-      image.style.opacity = "";
+      resetStageStyles(image);
+      image.hidden = false;
       image.removeAttribute("src");
       image.alt = "";
     }
+    stopViewerVideo(video);
     group = [];
     activeIndex = 0;
     activeDialog = null;
     activeBg = null;
     activeImage = null;
+    activeVideo = null;
+    activeStage = null;
+    resumeVisibleInlineVideos();
   };
 
   const tick = (now: number) => {
@@ -480,34 +862,39 @@ export function installMediaViewer(): void {
     rafId = requestAnimationFrame(tick);
   };
 
-  const openViewer = (target: HTMLImageElement) => {
+  const openViewer = (target: ViewerMediaElement) => {
     const viewer = getViewer();
     if (!viewer) return;
-    const { bg, image } = getControls(viewer);
+    const { bg, image, video } = getControls(viewer);
     if (!image) return;
 
-    stepAnim?.cancel();
-    stepAnim = null;
+    cancelMorph();
     const list = target.closest(".media-list");
     const siblings = list
-      ? [...list.querySelectorAll<HTMLImageElement>("img.media-image")]
+      ? [
+          ...list.querySelectorAll<ViewerMediaElement>(
+            "img.media-image, video.media-video",
+          ),
+        ]
       : [target];
     group = siblings.length ? siblings : [target];
     activeIndex = Math.max(0, group.indexOf(target));
     activeDialog = viewer;
     activeBg = bg;
     activeImage = image;
+    activeVideo = video;
 
+    document.documentElement.classList.add("viewer-open");
+    pauseAllInlineVideos();
     applySourceToViewer(viewer, target);
     syncGalleryControls(viewer);
 
-    document.documentElement.classList.add("viewer-open");
     if (!viewer.open) viewer.showModal();
     viewer.scrollTop = 0;
 
     currentFlip = computeFlipState(
       target,
-      image,
+      activeStage ?? image,
       viewer.classList.contains("is-tall"),
     );
     open = true;
@@ -536,16 +923,21 @@ export function installMediaViewer(): void {
 
   const closeViewer = () => {
     const viewer = activeDialog ?? getViewer();
-    const image = activeImage ?? viewer?.querySelector<HTMLImageElement>("img");
-    if (!viewer || !viewer.open || !image) return;
+    const stage =
+      activeStage ??
+      activeImage ??
+      viewer?.querySelector<HTMLImageElement>("img:not(.media-viewer-ghost)");
+    if (!viewer || !viewer.open || !stage) return;
     if (!open && rafId) return;
 
-    stepAnim?.cancel();
-    stepAnim = null;
+    cancelMorph();
+    if (activeVideo && !activeVideo.hidden) {
+      activeVideo.pause();
+    }
     const currentSource = group[activeIndex] ?? null;
     currentFlip = computeFlipState(
       currentSource,
-      image,
+      stage,
       viewer.classList.contains("is-tall"),
     );
     open = false;
@@ -573,31 +965,146 @@ export function installMediaViewer(): void {
 
   const stepImage = (delta: number) => {
     const viewer = activeDialog;
-    if (!viewer || !viewer.open || !open || group.length < 2) return;
+    const prevStage = activeStage ?? activeImage;
+    if (!viewer || !viewer.open || !open || !prevStage || group.length < 2)
+      return;
     const nextIndex = Math.max(
       0,
       Math.min(group.length - 1, activeIndex + delta),
     );
     if (nextIndex === activeIndex) return;
+
+    // 記錄切換前當前畫框的真實可見尺寸（若上一段切換仍在進行，直接接續當下插值尺寸無縫打斷）
+    let fromW = 0;
+    let fromH = 0;
+    let cx = window.innerWidth / 2;
+    let cy = window.innerHeight / 2;
+    const prevSrc =
+      prevStage instanceof HTMLImageElement
+        ? prevStage.currentSrc || prevStage.src
+        : "";
+    if (morph) {
+      const pPrev = Math.max(0, Math.min(1, morph.spring.x));
+      fromW = morph.fromW + (morph.toW - morph.fromW) * pPrev;
+      fromH = morph.fromH + (morph.toH - morph.fromH) * pPrev;
+      cx = morph.cx;
+      cy = morph.cy;
+      cancelMorph();
+    } else {
+      const box = measureViewerMediaBox(
+        prevStage,
+        viewer.classList.contains("is-tall"),
+      );
+      fromW = box.width;
+      fromH = box.height;
+      cx = box.left + box.width / 2;
+      cy = box.top + box.height / 2;
+    }
+
+    // 若開啟動畫還在收尾，直接定格至開啟終態再接續比例漸變
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = 0;
+      posSpring.x = 1;
+      posSpring.v = 0;
+      clipSpring.x = 1;
+      clipSpring.v = 0;
+      renderFrame();
+    }
+
     activeIndex = nextIndex;
     const source = group[activeIndex];
     applySourceToViewer(viewer, source);
     syncGalleryControls(viewer);
     viewer.scrollTop = 0;
 
-    if (!reduced.matches && activeImage) {
-      stepAnim?.cancel();
-      stepAnim = activeImage.animate(
-        [
-          {
-            opacity: 0.45,
-            transform: `translate3d(${delta > 0 ? 32 : -32}px, 0, 0) scale(0.97)`,
-          },
-          { opacity: 1, transform: "none" },
-        ],
-        { duration: 240, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
-      );
+    const nextStage = activeStage;
+    if (reduced.matches || !prevSrc || !nextStage || fromW < 16 || fromH < 16) {
+      return;
     }
+
+    const toBox = measureViewerMediaBox(
+      nextStage,
+      viewer.classList.contains("is-tall"),
+    );
+    const toW = toBox.width;
+    const toH = toBox.height;
+    if (toW < 16 || toH < 16) return;
+
+    // 建立離場影像分身層：固定置中於視窗，與進場新媒體共用同一組即時插值外框 (curW × curH)
+    const ghost = document.createElement("img");
+    ghost.className = "media-viewer-ghost";
+    ghost.alt = "";
+    ghost.referrerPolicy = "no-referrer";
+    ghost.src = prevSrc;
+    ghost.style.left = `${(cx - fromW / 2).toFixed(2)}px`;
+    ghost.style.top = `${(cy - fromH / 2).toFixed(2)}px`;
+    ghost.style.width = `${fromW.toFixed(2)}px`;
+    ghost.style.height = `${fromH.toFixed(2)}px`;
+    nextStage.before(ghost);
+
+    const state: MorphState = {
+      ghost,
+      fromW,
+      fromH,
+      toW,
+      toH,
+      cx,
+      cy,
+      delta,
+      spring: { x: 0, v: 2.2 },
+      rafId: 0,
+      lastTime: 0,
+    };
+    morph = state;
+
+    const renderMorph = () => {
+      const t = Math.max(0, Math.min(1, state.spring.x));
+      const curW = state.fromW + (state.toW - state.fromW) * t;
+      const curH = state.fromH + (state.toH - state.fromH) * t;
+      const glideOut = -state.delta * 16 * t;
+      const glideIn = state.delta * 16 * (1 - t);
+      const outAlpha = Math.pow(1 - t, 1.35);
+      const inAlpha = Math.min(1, t * 1.45);
+      applyMorphFrame(
+        state.ghost,
+        state.fromW,
+        state.fromH,
+        curW,
+        curH,
+        glideOut,
+        outAlpha,
+      );
+      applyMorphFrame(
+        nextStage,
+        state.toW,
+        state.toH,
+        curW,
+        curH,
+        glideIn,
+        inAlpha,
+      );
+    };
+
+    const tickMorph = (now: number) => {
+      if (morph !== state) return;
+      const dt = state.lastTime
+        ? Math.min(0.032, Math.max(0.001, (now - state.lastTime) / 1000))
+        : 1 / 60;
+      state.lastTime = now;
+      stepSpring(state.spring, 1, 21, dt);
+      renderMorph();
+      if (isSettled(state.spring, 1)) {
+        state.spring.x = 1;
+        state.spring.v = 0;
+        cancelMorph();
+        return;
+      }
+      state.rafId = requestAnimationFrame(tickMorph);
+    };
+
+    renderMorph();
+    state.rafId = requestAnimationFrame(tickMorph);
   };
 
   document.addEventListener(
@@ -605,8 +1112,9 @@ export function installMediaViewer(): void {
     (event) => {
       const target = event.target;
       if (
-        target instanceof HTMLImageElement &&
-        target.matches(".media-image")
+        (target instanceof HTMLImageElement &&
+          target.matches(".media-image")) ||
+        (target instanceof HTMLVideoElement && target.matches(".media-video"))
       ) {
         event.preventDefault();
         event.stopImmediatePropagation();
@@ -659,6 +1167,15 @@ export function installMediaViewer(): void {
     } else if (event.key === "ArrowRight") {
       event.preventDefault();
       stepImage(1);
+    } else if (
+      event.key === " " &&
+      activeVideo &&
+      !activeVideo.hidden &&
+      !(event.target instanceof HTMLButtonElement)
+    ) {
+      event.preventDefault();
+      if (activeVideo.paused) void activeVideo.play().catch(() => {});
+      else activeVideo.pause();
     }
   });
 
@@ -685,6 +1202,24 @@ export function installMediaViewer(): void {
     },
     { passive: true },
   );
+
+  window.addEventListener("resize", () => {
+    if (!activeDialog?.open || !open || !activeStage) return;
+    cancelMorph();
+    const source = group[activeIndex];
+    const stageSize = getNaturalSize(activeStage);
+    const sourceSize = source ? getNaturalSize(source) : { w: 0, h: 0 };
+    const natW = stageSize.w || sourceSize.w;
+    const natH = stageSize.h || sourceSize.h;
+    const isTall = activeDialog.classList.contains("is-tall");
+    const hasHigherRes =
+      activeStage instanceof HTMLImageElement &&
+      Boolean(
+        source?.dataset.fullSrc &&
+        source.dataset.fullSrc !== (activeStage.currentSrc || activeStage.src),
+      );
+    applyFittedBox(activeStage, natW, natH, isTall, hasHigherRes);
+  });
 
   document.addEventListener("astro:before-swap", () => {
     if (rafId) {

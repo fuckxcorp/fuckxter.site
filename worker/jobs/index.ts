@@ -29,7 +29,7 @@ async function runJob(env: Env, job: Job): Promise<void> {
         type: "system",
         eventKey: `system:welcome:${job.userId}`,
         data: {
-          title: "欢迎来到 FuckXter",
+          title: "欢迎来到 FXTeR",
           body: "账号已就绪，完善资料就可以开始了。",
         },
       });

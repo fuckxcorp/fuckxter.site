@@ -80,7 +80,7 @@ onPageReady(() => {
   const handle = decodeURIComponent(match[1]);
   const kind = match[2].toLowerCase() as "followers" | "following";
   title.textContent = kind === "followers" ? "粉丝" : "关注";
-  document.title = `${title.textContent} · @${handle} | FuckXter`;
+  document.title = `${title.textContent} · @${handle} | FXTeR`;
   if (list.dataset.ssr === "true") return;
 
   void getUserList(handle, kind)

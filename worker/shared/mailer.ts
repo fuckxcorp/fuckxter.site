@@ -3,7 +3,7 @@ import { HttpError } from "./http";
 import type { Env, MailPayload } from "./platform";
 
 const RESEND_ENDPOINT = "https://api.resend.com/emails";
-const DEFAULT_FROM = "FuckXter <noreply@867678.xyz>";
+const DEFAULT_FROM = "FXTeR <noreply@867678.xyz>";
 
 export function isMailConfigured(env: Env): boolean {
   return Boolean(
@@ -81,11 +81,11 @@ export async function sendPasswordResetEmail(
 ): Promise<void> {
   const safeHandle = escapeHtml(input.handle);
   const safeCode = escapeHtml(input.code);
-  const subject = `FuckXter 密码重置验证码：${input.code}`;
+  const subject = `FXTeR 密码重置验证码：${input.code}`;
   const text = [
     `你好 @${input.handle}，`,
     "",
-    `你正在重置 FuckXter 账号密码，本次验证码为：${input.code}`,
+    `你正在重置 FXTeR 账号密码，本次验证码为：${input.code}`,
     `验证码将在 ${input.ttlMinutes} 分钟内有效，且仅可使用一次。`,
     "",
     "如果这不是你的操作，请直接忽略此邮件，你的密码不会被修改。",
@@ -93,7 +93,7 @@ export async function sendPasswordResetEmail(
   const html = [
     `<div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;max-width:480px;margin:0 auto;padding:24px;color:#111827;line-height:1.6;">`,
     `<p style="margin:0 0 12px;">你好 <strong>@${safeHandle}</strong>，</p>`,
-    `<p style="margin:0 0 16px;">你正在重置 FuckXter 账号密码，请在页面中输入以下 6 位验证码：</p>`,
+    `<p style="margin:0 0 16px;">你正在重置 FXTeR 账号密码，请在页面中输入以下 6 位验证码：</p>`,
     `<div style="font-size:28px;font-weight:700;letter-spacing:6px;padding:16px 20px;background:#f3f4f6;border-radius:12px;text-align:center;margin:0 0 16px;">${safeCode}</div>`,
     `<p style="margin:0 0 8px;color:#4b5563;font-size:14px;">验证码将在 ${input.ttlMinutes} 分钟内有效，且仅可使用一次。</p>`,
     `<p style="margin:0;color:#6b7280;font-size:13px;">如果这不是你的操作，请直接忽略此邮件，你的账号密码不会被修改。</p>`,

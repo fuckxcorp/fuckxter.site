@@ -1,3 +1,4 @@
+import { MAX_POST_MEDIA } from "../../shared/rich-text";
 import { getOptionalUser, requireUser } from "../accounts/security";
 import {
   createComment,
@@ -7,7 +8,9 @@ import {
   getComments,
   getPostByID,
   getPostByPath,
+  getPostsStats,
   normalizeVisibility,
+  publishPostStats,
   quotePost,
   recordPostView,
   recordPostViews,
@@ -22,8 +25,29 @@ import { limitAction, limitViews } from "../shared/rate-limit";
 import { isStringArray, segment } from "../shared/router";
 import type { RouteContext, RouteHandler } from "../shared/router";
 
-/** /posts 和 /posts/views */
+/** /posts、/posts/live、/posts/stats 和 /posts/views */
 async function collection({ request, env, parts, method }: RouteContext) {
+  if (parts[2] === "live" && parts.length === 3 && method === "GET") {
+    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+      throw new HttpError(426, "UPGRADE_REQUIRED", "需要 WebSocket 连接。");
+    }
+    const hub = env.DM_HUB.get(env.DM_HUB.idFromName("post-stats"));
+    return hub.fetch(new Request("https://dm-hub/connect", request));
+  }
+
+  if (parts[2] === "stats" && parts.length === 3 && method === "POST") {
+    const body = await readJson<{ ids?: unknown }>(request);
+    if (!isStringArray(body.ids, 50)) {
+      throw new HttpError(400, "INVALID_POST", "帖子参数无效。");
+    }
+    const viewer = await getOptionalUser(request, env);
+    return json(
+      { stats: await getPostsStats(env, viewer?.id ?? null, body.ids) },
+      request,
+      env,
+    );
+  }
+
   if (parts[2] === "views" && parts.length === 3 && method === "POST") {
     const body = await readJson<{ ids?: unknown }>(request);
     if (!isStringArray(body.ids, 20))
@@ -48,7 +72,10 @@ async function collection({ request, env, parts, method }: RouteContext) {
     if (typeof body.text !== "string") {
       throw new HttpError(400, "INVALID_POST", "帖子内容不能为空。");
     }
-    if (body.mediaIDs !== undefined && !isStringArray(body.mediaIDs, 10)) {
+    if (
+      body.mediaIDs !== undefined &&
+      !isStringArray(body.mediaIDs, MAX_POST_MEDIA)
+    ) {
       throw new HttpError(400, "INVALID_MEDIA", "图片引用无效。");
     }
     await limitAction(env, request, user, "publish");
@@ -113,7 +140,14 @@ async function single({ request, env, parts, method }: RouteContext) {
 }
 
 /** /posts/:id/:action，以及按 /posts/:handle/:slug 取帖子 */
-async function action({ request, env, url, parts, method }: RouteContext) {
+async function action({
+  request,
+  env,
+  url,
+  parts,
+  method,
+  context,
+}: RouteContext) {
   const postId = segment(parts, 2);
   const name = parts[3];
 
@@ -123,12 +157,9 @@ async function action({ request, env, url, parts, method }: RouteContext) {
     if (body.text !== undefined && typeof body.text !== "string")
       throw new HttpError(400, "INVALID_POST", "评论内容无效。");
     await limitAction(env, request, user, "publish");
-    return json(
-      await quotePost(env, user.id, postId, body.text ?? ""),
-      request,
-      env,
-      { status: 201 },
-    );
+    const created = await quotePost(env, user.id, postId, body.text ?? "");
+    context.waitUntil(publishPostStats(env, created?.sourcePostId ?? postId));
+    return json(created, request, env, { status: 201 });
   }
 
   if (name === "view" && method === "POST") {
@@ -170,16 +201,18 @@ async function action({ request, env, url, parts, method }: RouteContext) {
       throw new HttpError(400, "INVALID_MEDIA", "图片参数无效。");
     }
     await limitAction(env, request, user, "publish");
+    const created = await createComment(
+      env,
+      user.id,
+      postId,
+      body.text ?? "",
+      body.parentId,
+      body.mediaIDs,
+    );
+    context.waitUntil(publishPostStats(env, postId));
     return json(
       {
-        comment: await createComment(
-          env,
-          user.id,
-          postId,
-          body.text ?? "",
-          body.parentId,
-          body.mediaIDs,
-        ),
+        comment: created,
       },
       request,
       env,
@@ -200,10 +233,14 @@ async function action({ request, env, url, parts, method }: RouteContext) {
       name === "repost" && active ? "publish" : "interact",
     );
     if (name === "like") {
-      return json(await setLike(env, user.id, postId, active), request, env);
+      const result = await setLike(env, user.id, postId, active);
+      context.waitUntil(publishPostStats(env, result.id));
+      return json(result, request, env);
     }
     if (name === "repost") {
-      return json(await setRepost(env, user.id, postId, active), request, env);
+      const result = await setRepost(env, user.id, postId, active);
+      context.waitUntil(publishPostStats(env, result.id));
+      return json(result, request, env);
     }
     return json(
       { posts: await setSaved(env, user.id, postId, active) },
@@ -228,18 +265,20 @@ async function action({ request, env, url, parts, method }: RouteContext) {
 }
 
 /** /posts/:id/comments/:commentId 及其 like / repost */
-async function comment({ request, env, parts, method }: RouteContext) {
+async function comment({ request, env, parts, method, context }: RouteContext) {
   if (parts[3] !== "comments") return null;
 
   if (parts.length === 5 && method === "DELETE") {
     const user = await requireUser(request, env);
     await limitAction(env, request, user, "interact");
+    const targetPostId = segment(parts, 2);
     const deleted = await deleteComment(
       env,
       user.id,
-      segment(parts, 2),
+      targetPostId,
       segment(parts, 4),
     );
+    context.waitUntil(publishPostStats(env, targetPostId));
     return json({ ok: true, deleted }, request, env);
   }
 

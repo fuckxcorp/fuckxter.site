@@ -5,7 +5,7 @@ import { onPageReady } from "../core/page";
 import { parsePostPath, postPath } from "../core/urls";
 import { apiEndpoint } from "../core/http";
 import { isHdrImage } from "../core/hdr";
-import { el } from "../ui/dom";
+import { el, isVideoMedia, setMediaVideo } from "../ui/dom";
 import type { Post } from "../core/types";
 
 onPageReady(() => {
@@ -85,10 +85,18 @@ onPageReady(() => {
       const media = post.media ?? [];
       const host = root.querySelector<HTMLElement>("[data-edit-media]")!;
       for (const item of media) {
-        const image = el("img", "media-image");
-        image.src = item.url.startsWith("/") ? apiEndpoint(item.url) : item.url;
-        image.alt = item.alt;
-        host.append(image);
+        if (isVideoMedia(item)) {
+          const video = el("video", "media-video");
+          setMediaVideo(video, item, true);
+          host.append(video);
+        } else {
+          const image = el("img", "media-image");
+          image.src = item.url.startsWith("/")
+            ? apiEndpoint(item.url)
+            : item.url;
+          image.alt = item.alt;
+          host.append(image);
+        }
       }
       hdrInput.checked = media.some((item) => item.hdr);
       status.textContent = "";
@@ -96,6 +104,7 @@ onPageReady(() => {
       sync();
       const detected = await Promise.all(
         media.map(async (item) => {
+          if (isVideoMedia(item)) return false;
           try {
             const response = await fetch(
               item.url.startsWith("/") ? apiEndpoint(item.url) : item.url,

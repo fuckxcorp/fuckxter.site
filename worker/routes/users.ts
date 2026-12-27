@@ -68,6 +68,10 @@ export const userRoutes: RouteHandler = async ({
         handle,
         url.searchParams.get("cursor"),
         url.searchParams.get("limit"),
+        {
+          query: url.searchParams.get("q"),
+          before: url.searchParams.get("before"),
+        },
       ),
       request,
       env,

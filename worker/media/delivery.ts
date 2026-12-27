@@ -5,16 +5,63 @@ import { buildMediaAccessStatement } from "../posts/media-access";
 import { getStorageConfig } from "../posts/storage";
 import { HttpError } from "../shared/http";
 import type { Env, MediaRow } from "../shared/platform";
-import { detectImageType, MAX_IMAGE_BYTES, sha256Hex } from "./upload";
+import {
+  detectMediaType,
+  isVideoContentType,
+  MAX_IMAGE_BYTES,
+  sha256Hex,
+} from "./upload";
 
 const STREAM_FALLBACK_BYTES = 25 * 1024 * 1024;
 const PREVIEW_MAX_BYTES = 20 * 1024 * 1024;
+
+export interface ByteRange {
+  start: number;
+  end: number;
+}
 
 export interface MediaSource {
   body: ReadableStream | ArrayBuffer;
   contentType: string;
   size: number;
   etag: string;
+  range?: { start: number; end: number; total: number };
+}
+
+export function parseByteRange(
+  header: string | null,
+  total: number,
+): ByteRange | "invalid" | null {
+  if (!header || total <= 0) return null;
+  const trimmed = header.trim();
+  if (!trimmed.toLowerCase().startsWith("bytes=")) return null;
+  const spec = trimmed.slice(6).split(",")[0]?.trim() ?? "";
+  const match = /^(\d*)-(\d*)$/.exec(spec);
+  if (!match) return "invalid";
+  const [, rawStart, rawEnd] = match;
+  if (!rawStart && !rawEnd) return "invalid";
+  let start: number;
+  let end: number;
+  if (!rawStart) {
+    const suffix = Number(rawEnd);
+    if (!Number.isSafeInteger(suffix) || suffix <= 0) return "invalid";
+    start = Math.max(0, total - suffix);
+    end = total - 1;
+  } else {
+    start = Number(rawStart);
+    end = rawEnd ? Number(rawEnd) : total - 1;
+    if (
+      !Number.isSafeInteger(start) ||
+      !Number.isSafeInteger(end) ||
+      start < 0 ||
+      start >= total
+    ) {
+      return "invalid";
+    }
+    end = Math.min(end, total - 1);
+    if (end < start) return "invalid";
+  }
+  return { start, end };
 }
 
 export async function getAvatar(
@@ -58,18 +105,44 @@ export async function getHeader(
   };
 }
 
-function mediaFromSource(row: MediaRow, bytes: ArrayBuffer): MediaSource {
-  const detected = detectImageType(new Uint8Array(bytes.slice(0, 64)));
+function mediaFromSource(
+  row: MediaRow,
+  bytes: ArrayBuffer,
+  range?: ByteRange,
+): MediaSource {
+  const detected = detectMediaType(
+    new Uint8Array(bytes.slice(0, 64)),
+    row.content_type,
+  );
+  const contentType = detected ?? row.content_type;
+  if (range) {
+    const total = bytes.byteLength;
+    const start = Math.min(range.start, Math.max(0, total - 1));
+    const end = Math.min(range.end, Math.max(0, total - 1));
+    const slice = bytes.slice(start, end + 1);
+    return {
+      body: slice,
+      contentType,
+      size: slice.byteLength,
+      etag: row.sha256,
+      range: { start, end, total },
+    };
+  }
   return {
     body: bytes,
-    contentType: detected ?? row.content_type,
+    contentType,
     size: bytes.byteLength,
     etag: row.sha256,
   };
 }
 
 function canPreview(env: Env, row: MediaRow): boolean {
-  return Boolean(env.IMAGES) && row.byte_size <= PREVIEW_MAX_BYTES;
+  return (
+    !isVideoContentType(row.content_type) &&
+    row.content_type !== "image/gif" &&
+    Boolean(env.IMAGES) &&
+    row.byte_size <= PREVIEW_MAX_BYTES
+  );
 }
 
 export async function getMediaAccess(
@@ -108,6 +181,7 @@ export function expectedMediaEtag(
   preview: boolean,
 ): string | null {
   if (!/^[a-f0-9]{64}$/.test(row.sha256)) return null;
+  if (isVideoContentType(row.content_type)) return row.sha256;
   if (width !== null) return `${row.sha256}-webp-${width}-v1`;
   if (preview && canPreview(env, row)) return `${row.sha256}-640-v1`;
   return row.sha256;
@@ -117,9 +191,10 @@ export async function readMedia(
   env: Env,
   row: MediaRow,
   preview = false,
+  range?: ByteRange,
 ): Promise<MediaSource> {
   const cacheKey = `media/${row.sha256}`;
-  if (preview && canPreview(env, row)) {
+  if (preview && !range && canPreview(env, row)) {
     const key = `previews/640-v1/${row.sha256}`;
     const cachedPreview = await env.MEDIA_CACHE.get(key);
     if (cachedPreview) {
@@ -156,8 +231,25 @@ export async function readMedia(
     }
   }
 
-  const cached = await env.MEDIA_CACHE.get(cacheKey);
+  const r2Range = range
+    ? { offset: range.start, length: range.end - range.start + 1 }
+    : undefined;
+  const cached = r2Range
+    ? await env.MEDIA_CACHE.get(cacheKey, { range: r2Range })
+    : await env.MEDIA_CACHE.get(cacheKey);
   if (cached) {
+    if (range) {
+      const total = cached.size;
+      const start = Math.min(range.start, Math.max(0, total - 1));
+      const end = Math.min(range.end, Math.max(0, total - 1));
+      return {
+        body: cached.body,
+        contentType: cached.httpMetadata?.contentType ?? row.content_type,
+        size: end - start + 1,
+        etag: row.sha256,
+        range: { start, end, total },
+      };
+    }
     return {
       body: cached.body,
       contentType: cached.httpMetadata?.contentType ?? row.content_type,
@@ -167,13 +259,27 @@ export async function readMedia(
   }
 
   if (!row.storage_config_id) {
-    const object = await env.MEDIA_CACHE.get(row.object_key);
+    const object = r2Range
+      ? await env.MEDIA_CACHE.get(row.object_key, { range: r2Range })
+      : await env.MEDIA_CACHE.get(row.object_key);
     if (!object) {
       throw new HttpError(
         502,
         "MEDIA_FETCH_FAILED",
         "媒体读取失败（平台存储）。",
       );
+    }
+    if (range) {
+      const total = object.size;
+      const start = Math.min(range.start, Math.max(0, total - 1));
+      const end = Math.min(range.end, Math.max(0, total - 1));
+      return {
+        body: object.body,
+        contentType: object.httpMetadata?.contentType ?? row.content_type,
+        size: end - start + 1,
+        etag: row.sha256,
+        range: { start, end, total },
+      };
     }
     return mediaFromSource(row, await object.arrayBuffer());
   }
@@ -198,7 +304,7 @@ export async function readMedia(
   const sourceSize =
     Number(row.byte_size) ||
     Number(response.headers.get("Content-Length") ?? "0");
-  if (sourceSize > STREAM_FALLBACK_BYTES && response.body) {
+  if (!range && sourceSize > STREAM_FALLBACK_BYTES && response.body) {
     return {
       body: response.body,
       contentType: row.content_type,
@@ -206,7 +312,7 @@ export async function readMedia(
       etag: row.sha256,
     };
   }
-  return mediaFromSource(row, await response.arrayBuffer());
+  return mediaFromSource(row, await response.arrayBuffer(), range);
 }
 
 export function displayWidth(url: URL): number | null {
@@ -226,7 +332,7 @@ export async function displayImage(
   source: MediaSource,
   width: number | null,
 ): Promise<MediaSource> {
-  if (width === null) return source;
+  if (width === null || isVideoContentType(source.contentType)) return source;
   if (source.size > MAX_IMAGE_BYTES) {
     throw new HttpError(413, "MEDIA_TOO_LARGE", "图片不能超过 30 MB。");
   }

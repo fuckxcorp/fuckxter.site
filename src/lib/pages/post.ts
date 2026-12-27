@@ -20,20 +20,26 @@ import {
 } from "../accounts/auth";
 import {
   actionButton,
+  animateCountText,
   applyComicMediaLayout,
   authorAvatar,
+  createMediaNode,
   el,
   followButton,
   fmtCount,
   ICONS,
+  isVideoMedia,
+  observeInlineVideos,
   postShard,
   relativeTime,
   renderRichText,
   renderPostSource,
   setMediaImage,
+  setMediaVideo,
   setFollowButtonState,
   showToast,
   statusRow,
+  updateActionCount,
 } from "../ui/dom";
 import { ApiError, apiEndpoint } from "../core/http";
 import { onPageReady } from "../core/page";
@@ -46,8 +52,10 @@ import {
   preloadUser,
 } from "../feed/post-request";
 import { rememberPost } from "../feed/history";
+import { emitLocalPostStats, subscribePostStats } from "../feed/live-stats";
 import { openPostShareMenu } from "../ui/share";
 import { openPostRepostMenu, quotePost } from "../ui/repost";
+import { prepareMediaFilesForUpload } from "../ui/video-compressor";
 import type { Comment, Post, PostMedia } from "../core/types";
 import { parsePostPath, postPath, userPath } from "../core/urls";
 
@@ -120,10 +128,11 @@ function renderPostInfo(post: Post): HTMLElement {
   author.append(avatar, who, followButton(post));
 
   const rows = el("dl", "post-info-rows");
-  const row = (label: string, value: string) => {
+  const row = (label: string, value: string, role?: string) => {
     const dt = el("dt");
     dt.textContent = t(label);
     const dd = el("dd");
+    if (role) dd.dataset.role = role;
     dd.textContent = value;
     rows.append(dt, dd);
   };
@@ -135,6 +144,7 @@ function renderPostInfo(post: Post): HTMLElement {
     t(
       `${post.stats.replies} 回帖 · ${post.stats.reposts} 转发 · ${post.stats.likes} 喜欢 · ${fmtCount(post.stats.views ?? 0)} 次浏览`,
     ),
+    "post-info-stats",
   );
   box.append(title, author, rows);
   return box;
@@ -196,9 +206,13 @@ function renderAuthorPosts(
 
       const stats = el("span", "author-post-stats");
       const replies = el("span", "author-post-stat");
-      replies.innerHTML = `${ICONS.reply}<span>${fmtCount(item.stats.replies)}</span>`;
+      replies.dataset.statKind = "replies";
+      replies.dataset.count = String(item.stats.replies);
+      replies.innerHTML = `${ICONS.reply}<span class="count-roll-host">${fmtCount(item.stats.replies)}</span>`;
       const likes = el("span", "author-post-stat");
-      likes.innerHTML = `${ICONS.heart}<span>${fmtCount(item.stats.likes)}</span>`;
+      likes.dataset.statKind = "likes";
+      likes.dataset.count = String(item.stats.likes);
+      likes.innerHTML = `${ICONS.heart}<span class="count-roll-host">${fmtCount(item.stats.likes)}</span>`;
       stats.append(replies, likes);
 
       meta.append(time, stats);
@@ -208,13 +222,23 @@ function renderAuthorPosts(
       const cover = item.media?.[0];
       if (cover) {
         const thumb = el("span", "author-post-thumb");
-        const img = el("img", "author-post-thumb-img");
-        setMediaImage(img, cover, "lazy");
-        thumb.append(img);
+        if (isVideoMedia(cover)) {
+          const video = el("video", "author-post-thumb-img");
+          setMediaVideo(video, cover, false);
+          thumb.append(video);
+        } else {
+          const img = el("img", "author-post-thumb-img");
+          setMediaImage(img, cover, "lazy");
+          thumb.append(img);
+        }
 
         if ((item.media?.length ?? 0) > 1) {
           const badge = el("span", "author-post-media-count");
           badge.innerHTML = `${MEDIA_BADGE_ICON}<span>${item.media!.length}</span>`;
+          thumb.append(badge);
+        } else if (isVideoMedia(cover)) {
+          const badge = el("span", "author-post-media-count");
+          badge.textContent = "▶";
           thumb.append(badge);
         }
         row.append(thumb);
@@ -259,9 +283,17 @@ function renderPostControls(post: Post): HTMLElement {
   likeBtn.classList.toggle("is-liked", Boolean(post.viewer?.liked));
 
   const setCount = (btn: HTMLButtonElement, count: number) => {
-    btn.dataset.count = String(count);
-    btn.querySelector<HTMLElement>(".action-count")!.textContent =
-      count > 0 ? fmtCount(count) : "";
+    updateActionCount(btn, count, true);
+  };
+
+  const syncInfoStats = () => {
+    const dd = document.querySelector<HTMLElement>(
+      '[data-role="post-info-stats"]',
+    );
+    if (!dd) return;
+    dd.textContent = t(
+      `${post.stats.replies} 回帖 · ${post.stats.reposts} 转发 · ${post.stats.likes} 喜欢 · ${fmtCount(post.stats.views ?? 0)} 次浏览`,
+    );
   };
 
   actions.addEventListener("click", async (event) => {
@@ -308,12 +340,28 @@ function renderPostControls(post: Post): HTMLElement {
       try {
         if (action === "like") {
           const result = await toggleLike(post.id, willActive);
+          post.stats.likes = result.likes;
           setCount(btn, result.likes);
           btn.classList.toggle(activeClass, result.liked);
+          syncInfoStats();
+          emitLocalPostStats({
+            postId: post.id,
+            likes: post.stats.likes,
+            replies: post.stats.replies,
+            reposts: post.stats.reposts,
+          });
         } else {
           const result = await toggleRepost(post.id, willActive);
+          post.stats.reposts = result.reposts;
           setCount(btn, result.reposts);
           btn.classList.toggle(activeClass, result.reposted);
+          syncInfoStats();
+          emitLocalPostStats({
+            postId: result.id,
+            likes: post.stats.likes,
+            replies: post.stats.replies,
+            reposts: post.stats.reposts,
+          });
           showToast(result.reposted ? "已转发" : "已取消转发");
         }
       } catch (error) {
@@ -405,17 +453,7 @@ function renderOriginPost(post: Post): HTMLElement {
     const list = el("div", "media-list is-detail");
     applyComicMediaLayout(list, post.media.length, false);
     for (const item of post.media) {
-      const media = el("div", item.hdr ? "media is-hdr" : "media");
-      const image = el("img", "media-image");
-      setMediaImage(image, item, "eager");
-      media.append(image);
-      if (item.hdr) {
-        const badge = el("span", "media-hdr-badge");
-        badge.textContent = "HDR";
-        badge.title = "这条图片按 HDR 显示：在支持 HDR 的屏幕上不做 SDR 压暗";
-        media.append(badge);
-      }
-      list.append(media);
+      list.append(createMediaNode(item, "eager", false));
     }
     body.append(list);
   }
@@ -450,12 +488,7 @@ function renderReply(
     const mediaList = el("div", "media-list reply-media");
     applyComicMediaLayout(mediaList, comment.media.length, false);
     for (const item of comment.media) {
-      const media = el("div", "media");
-      const image = document.createElement("img");
-      image.className = "media-image";
-      setMediaImage(image, item);
-      media.append(image);
-      mediaList.append(media);
+      mediaList.append(createMediaNode(item, "lazy", false));
     }
     body.append(mediaList);
   }
@@ -678,12 +711,13 @@ function renderThread(
     const preview = el("div", "reply-media-preview");
     const picker = document.createElement("input");
     picker.type = "file";
-    picker.accept = "image/*";
+    picker.accept =
+      "image/jpeg,image/png,image/gif,image/webp,image/avif,video/mp4,video/webm,video/quicktime";
     picker.multiple = true;
     picker.hidden = true;
     const attach = el("button", "ghost-btn reply-attach");
     attach.type = "button";
-    attach.textContent = t("添加图片");
+    attach.textContent = t("添加媒体");
     attach.disabled = !getAccount();
     const error = el("p", "thread-status");
     error.setAttribute("aria-live", "polite");
@@ -691,9 +725,18 @@ function renderThread(
       preview.replaceChildren();
       for (const item of media) {
         const tile = el("div", "reply-media-tile");
-        const image = document.createElement("img");
-        image.src = item.url.startsWith("/") ? apiEndpoint(item.url) : item.url;
-        image.alt = item.alt;
+        if (isVideoMedia(item)) {
+          const video = el("video", "media-video");
+          setMediaVideo(video, item, true);
+          tile.append(video);
+        } else {
+          const image = document.createElement("img");
+          image.src = item.url.startsWith("/")
+            ? apiEndpoint(item.url)
+            : item.url;
+          image.alt = item.alt;
+          tile.append(image);
+        }
         const remove = el("button");
         remove.type = "button";
         remove.textContent = "×";
@@ -704,7 +747,7 @@ function renderThread(
           media.splice(media.indexOf(item), 1);
           syncMedia();
         });
-        tile.append(image, remove);
+        tile.append(remove);
         preview.append(tile);
       }
       attach.disabled =
@@ -727,26 +770,46 @@ function renderThread(
       if (!files.length) return;
       if (
         files.length + media.length > 4 ||
-        files.some((file) => !file.type.startsWith("image/"))
+        files.some(
+          (file) =>
+            !file.type.startsWith("image/") &&
+            !["video/mp4", "video/webm", "video/quicktime"].includes(file.type),
+        )
       ) {
-        error.textContent = "每条回帖最多添加 4 张图片。";
+        error.textContent = t("每条回帖最多添加 4 个图片或视频附件。");
+        return;
+      }
+      let readyFiles = files;
+      try {
+        const prepared = await prepareMediaFilesForUpload(files);
+        if (prepared.oversizedImage) {
+          error.textContent = t("媒体文件不能超过 30 MB。");
+          return;
+        }
+        if (prepared.cancelled || !prepared.files.length) return;
+        readyFiles = prepared.files;
+      } catch (failure) {
+        error.textContent =
+          failure instanceof Error
+            ? failure.message
+            : t("视频压缩失败，请重试。");
         return;
       }
       error.textContent = "";
       submit.dataset.uploading = "true";
       const host = input.closest<HTMLElement>(".reply-inline");
       if (host) host.dataset.busy = "true";
-      attach.textContent = "上传中…";
+      attach.textContent = t("上传中…");
       syncMedia();
       try {
-        for (const file of files) media.push(await uploadMedia(file));
+        for (const file of readyFiles) media.push(await uploadMedia(file));
       } catch (failure) {
         error.textContent =
-          failure instanceof Error ? failure.message : "图片上传失败，请重试";
+          failure instanceof Error ? failure.message : t("上传失败，请重试");
       } finally {
         delete submit.dataset.uploading;
         if (host) delete host.dataset.busy;
-        attach.textContent = t("添加图片");
+        attach.textContent = t("添加媒体");
         syncMedia();
       }
     });
@@ -1511,7 +1574,7 @@ const mount = async () => {
       if (!parsedPath) {
         history.replaceState(history.state, "", postPath(post));
       }
-      document.title = `${post.author.name}：${post.text.slice(0, 30)} | FuckXter`;
+      document.title = `${post.author.name}：${post.text.slice(0, 30)} | FXTeR`;
       rememberPost(post);
       const controls = renderPostControls(post);
       const initialReplies = host.querySelector<HTMLElement>(".thread-replies");
@@ -1519,6 +1582,16 @@ const mount = async () => {
         bootstrapMatches && bootstrap?.id === post.id
           ? (host.querySelector<HTMLElement>(".thread-origin") ?? undefined)
           : undefined;
+      if (ssrOrigin) {
+        if (post.media && post.media.length > 2) {
+          const mediaList = ssrOrigin.querySelector<HTMLElement>(".media-list");
+          if (mediaList) {
+            mediaList.classList.remove("is-scrollable");
+            applyComicMediaLayout(mediaList, post.media.length, false);
+          }
+        }
+        observeInlineVideos(ssrOrigin);
+      }
       const { thread } = renderThread(
         post,
         getAccount()?.profile.handle === post.author.handle,
@@ -1527,15 +1600,104 @@ const mount = async () => {
           const reply = controls.querySelector<HTMLButtonElement>(
             '[data-action="reply"]',
           );
-          if (!reply) return;
-          reply.dataset.count = String(count);
-          reply.querySelector<HTMLElement>(".action-count")!.textContent =
-            count > 0 ? fmtCount(count) : "";
+          updateActionCount(reply, count, true);
+          const dd = side.querySelector<HTMLElement>(
+            '[data-role="post-info-stats"]',
+          );
+          if (dd) {
+            dd.textContent = t(
+              `${post.stats.replies} 回帖 · ${post.stats.reposts} 转发 · ${post.stats.likes} 喜欢 · ${fmtCount(post.stats.views ?? 0)} 次浏览`,
+            );
+          }
+          emitLocalPostStats({
+            postId: post.id,
+            likes: post.stats.likes,
+            replies: post.stats.replies,
+            reposts: post.stats.reposts,
+          });
         },
         initialReplies ?? undefined,
         host.querySelector<HTMLElement>(".thread-composer") ?? undefined,
         ssrOrigin,
       );
+      const unsubscribePostStats = subscribePostStats(
+        (update) => {
+          if (!container.isConnected) return;
+          if (update.postId === post.id) {
+            const prevReplies = post.stats.replies;
+            post.stats.likes = update.likes;
+            post.stats.replies = update.replies;
+            post.stats.reposts = update.reposts;
+            if (typeof update.views === "number")
+              post.stats.views = update.views;
+            updateActionCount(
+              controls.querySelector<HTMLElement>('[data-action="reply"]'),
+              update.replies,
+              true,
+            );
+            updateActionCount(
+              controls.querySelector<HTMLElement>('[data-action="repost"]'),
+              update.reposts,
+              true,
+            );
+            updateActionCount(
+              controls.querySelector<HTMLElement>('[data-action="like"]'),
+              update.likes,
+              true,
+            );
+            const repliesBadge =
+              thread.querySelector<HTMLElement>(".replies-head span");
+            if (repliesBadge) {
+              repliesBadge.classList.add("count-roll-host");
+              animateCountText(
+                repliesBadge,
+                String(update.replies),
+                prevReplies,
+                update.replies,
+              );
+            }
+            const dd = side.querySelector<HTMLElement>(
+              '[data-role="post-info-stats"]',
+            );
+            if (dd) {
+              dd.textContent = t(
+                `${post.stats.replies} 回帖 · ${post.stats.reposts} 转发 · ${post.stats.likes} 喜欢 · ${fmtCount(post.stats.views ?? 0)} 次浏览`,
+              );
+            }
+          }
+          for (const row of side.querySelectorAll<HTMLElement>(
+            `.author-post-item[data-post-id="${CSS.escape(update.postId)}"]`,
+          )) {
+            for (const [kind, value] of [
+              ["replies", update.replies],
+              ["likes", update.likes],
+            ] as const) {
+              const stat = row.querySelector<HTMLElement>(
+                `[data-stat-kind="${kind}"]`,
+              );
+              const hostSpan =
+                stat?.querySelector<HTMLElement>(".count-roll-host");
+              if (!stat || !hostSpan) continue;
+              const prev = Number(stat.dataset.count ?? "0");
+              stat.dataset.count = String(value);
+              animateCountText(hostSpan, fmtCount(value), prev, value);
+            }
+          }
+        },
+        () => [
+          post.id,
+          ...[
+            ...side.querySelectorAll<HTMLElement>(
+              ".author-post-item[data-post-id]",
+            ),
+          ]
+            .map((el) => el.dataset.postId ?? "")
+            .filter(Boolean),
+        ],
+      );
+      document.addEventListener("astro:before-swap", unsubscribePostStats, {
+        once: true,
+      });
       if (refreshRequest) {
         void refreshRequest
           .then((fresh) => {

@@ -21,9 +21,16 @@ function absolute(apiOrigin: string, value: string | null | undefined): string {
   return value.startsWith("/") ? `${apiOrigin}${value}` : value;
 }
 
-function mediaUrls(apiOrigin: string, value: string, hdr?: boolean) {
+function mediaUrls(
+  apiOrigin: string,
+  value: string,
+  hdr?: boolean,
+  contentType?: string,
+) {
   const full = absolute(apiOrigin, value);
-  if (hdr || !value.startsWith("/media/")) return { full, preview: full };
+  if (hdr || contentType === "image/gif" || !value.startsWith("/media/")) {
+    return { full, preview: full };
+  }
   const preview = new URL(full);
   preview.searchParams.set("preview", "640");
   return { full, preview: preview.toString() };
@@ -35,13 +42,22 @@ function postPath(post: { author: { handle: string }; slug: string }): string {
 
 function renderMedia(
   apiOrigin: string,
-  media: Array<{ url: string; alt: string; hdr?: boolean }> | undefined,
+  media:
+    | Array<{ url: string; alt: string; contentType?: string; hdr?: boolean }>
+    | undefined,
 ): string {
   if (!media?.length) return "";
-  return `<div class="media-list${media.length > 3 ? " is-scrollable" : ""}">${media
+  const comicCount =
+    media.length >= 3 && media.length <= 9 ? String(media.length) : "many";
+  return `<div class="media-list${media.length > 2 ? ` is-comic" data-comic-count="${comicCount}` : ""}">${media
     .map((item) => {
-      const urls = mediaUrls(apiOrigin, item.url, item.hdr);
-      return `<div class="media${item.hdr ? " is-hdr" : ""}"><img class="media-image" src="${escapeHtml(urls.preview)}"${urls.preview === urls.full ? "" : ` data-full-src="${escapeHtml(urls.full)}"`} alt="${escapeHtml(item.alt)}" loading="lazy" decoding="async" fetchpriority="low" referrerpolicy="no-referrer">${item.hdr ? '<span class="media-hdr-badge">HDR</span>' : ""}</div>`;
+      if (item.contentType?.startsWith("video/")) {
+        const full = absolute(apiOrigin, item.url);
+        return `<div class="media is-video"><video class="media-video" src="${escapeHtml(full)}" data-full-src="${escapeHtml(full)}" data-content-type="${escapeHtml(item.contentType)}" aria-label="${escapeHtml(item.alt)}" muted loop playsinline preload="metadata" disablepictureinpicture></video><span class="media-kind-badge">VIDEO</span></div>`;
+      }
+      const urls = mediaUrls(apiOrigin, item.url, item.hdr, item.contentType);
+      const isGif = item.contentType === "image/gif";
+      return `<div class="media${item.hdr ? " is-hdr" : ""}"><img class="media-image" src="${escapeHtml(urls.preview)}"${urls.preview === urls.full ? "" : ` data-full-src="${escapeHtml(urls.full)}"`} alt="${escapeHtml(item.alt)}" loading="lazy" decoding="async" fetchpriority="low" referrerpolicy="no-referrer">${isGif ? '<span class="media-kind-badge">GIF</span>' : ""}${item.hdr ? '<span class="media-hdr-badge">HDR</span>' : ""}</div>`;
     })
     .join("")}</div>`;
 }
@@ -111,7 +127,7 @@ export async function withUserPageHtml(
     if (!profile) return response;
     const apiOrigin = resolveApiOrigin(env, url);
     const title = `${profile.name}（@${profile.handle}）`;
-    const description = profile.bio || `${profile.name} 的 FuckXter 个人主页`;
+    const description = profile.bio || `${profile.name} 的 FXTeR 个人主页`;
     const bootstrap = JSON.stringify({
       handle: profile.handle,
       profile,
@@ -121,7 +137,7 @@ export async function withUserPageHtml(
     const rendered = new HTMLRewriter()
       .on("title", {
         element(element) {
-          element.setInnerContent(`${title} | FuckXter`);
+          element.setInnerContent(`${title} | FXTeR`);
         },
       })
       .on('meta[name="description"]', {

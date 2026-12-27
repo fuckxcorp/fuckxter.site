@@ -315,6 +315,10 @@
   border-radius: 0 0 18px 18px;
 }
 
+.main.is-single-feed .composer {
+  width: min(100%, 720px);
+}
+
 .composer[hidden] {
   display: none;
 }
@@ -416,6 +420,9 @@
 
 .composer-preview-item {
   position: relative;
+  width: fit-content;
+  border-radius: 10px;
+  overflow: hidden;
 }
 
 .composer-preview-remove {
@@ -423,11 +430,27 @@
   top: 0.35rem;
   right: 0.35rem;
   border: 0;
-  padding: 0.2rem 0.4rem;
+  border-radius: 5px;
+  padding: 0.2rem 0.45rem;
   background: rgb(0 0 0 / 72%);
   color: #fff;
   font: inherit;
   font-size: 0.72rem;
+  cursor: pointer;
+}
+
+.composer-preview-compress {
+  position: absolute;
+  top: 0.35rem;
+  left: 0.35rem;
+  border: 0;
+  border-radius: 5px;
+  padding: 0.2rem 0.48rem;
+  background: rgb(0 61 132 / 88%);
+  color: #fff;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 700;
   cursor: pointer;
 }
 
@@ -446,7 +469,8 @@
   }
 }
 
-.composer-preview-item .media-image {
+.composer-preview-item .media-image,
+.composer-preview-item .media-video {
   width: auto;
   height: auto;
   max-width: min(100%, 260px);
@@ -541,6 +565,14 @@
   pointer-events: auto;
 }
 
+.feed.is-switching .post {
+  will-change: transform, opacity;
+}
+
+.feed.is-entering-prep .post {
+  opacity: 0;
+}
+
 .feed-columns {
   display: flex;
   align-items: flex-start;
@@ -568,11 +600,12 @@
 .feed-columns.is-single .feed-col {
   flex: 0 1 auto;
   width: 100%;
-  max-width: 680px;
+  max-width: 720px;
   gap: 0.9rem;
 }
 
 .feed-columns .post {
+  cursor: pointer;
   margin-bottom: 0;
   padding: 0.75rem 0.95rem;
   border: 1px solid transparent;
@@ -789,13 +822,20 @@
   -webkit-line-clamp: 2;
 }
 .feed-columns .post .media-list {
-  --media-height: min(42svh, 360px);
+  --media-height: min(40svh, 320px);
   --media-width: 100cqw;
   container-type: inline-size;
   align-items: flex-start;
 }
+.feed-columns.is-single .post .media-list {
+  --media-height: min(36svh, 290px);
+  --media-width: min(100cqw, 500px);
+}
 .feed-columns .post .media-list.is-scrollable {
   --media-width: 86cqw;
+}
+.feed-columns.is-single .post .media-list.is-scrollable {
+  --media-width: min(68cqw, 380px);
 }
 .feed-columns .post .media-list > .media {
   flex: 0 0 auto;
@@ -805,7 +845,8 @@
   max-width: var(--media-width);
   max-height: var(--media-height);
 }
-.feed-columns .post img.media-image {
+.feed-columns .post img.media-image,
+.feed-columns .post video.media-video {
   width: auto;
   height: auto;
   max-width: var(--media-width);

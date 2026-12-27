@@ -16,6 +16,8 @@ export {
   deletePost,
   getPostByID,
   getPostByPath,
+  getPostsStats,
+  publishPostStats,
   quotePost,
   recordPostView,
   recordPostViews,

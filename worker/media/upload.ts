@@ -12,25 +12,54 @@ import { HttpError } from "../shared/http";
 import type { Env, MediaRow } from "../shared/platform";
 
 export const MAX_IMAGE_BYTES = 30 * 1024 * 1024;
-const ALLOWED_MEDIA = new Set([
+const ALLOWED_IMAGES = new Set([
   "image/jpeg",
   "image/png",
   "image/gif",
   "image/webp",
   "image/avif",
 ]);
+const ALLOWED_VIDEOS = new Set(["video/mp4", "video/webm", "video/quicktime"]);
+const ALLOWED_MEDIA = new Set([...ALLOWED_IMAGES, ...ALLOWED_VIDEOS]);
 const MEDIA_EXTENSIONS: Record<string, string> = {
   "image/jpeg": "jpg",
   "image/png": "png",
   "image/gif": "gif",
   "image/webp": "webp",
   "image/avif": "avif",
+  "video/mp4": "mp4",
+  "video/webm": "webm",
+  "video/quicktime": "mov",
 };
+
+const MP4_BRANDS = new Set([
+  "isom",
+  "iso2",
+  "iso3",
+  "iso4",
+  "iso5",
+  "iso6",
+  "mp41",
+  "mp42",
+  "avc1",
+  "hvc1",
+  "hev1",
+  "M4V ",
+  "m4v ",
+  "f4v ",
+  "dash",
+  "3gp4",
+  "3gp5",
+]);
 
 function startsWith(bytes: Uint8Array, value: string): boolean {
   return value
     .split("")
     .every((char, index) => bytes[index] === char.charCodeAt(0));
+}
+
+export function isVideoContentType(value: string): boolean {
+  return value.toLowerCase().startsWith("video/");
 }
 
 export function detectImageType(bytes: Uint8Array): string | null {
@@ -47,11 +76,59 @@ export function detectImageType(bytes: Uint8Array): string | null {
     return "image/webp";
   }
   if (
+    bytes.byteLength >= 12 &&
     startsWith(bytes.slice(4), "ftyp") &&
     new TextDecoder("ascii").decode(bytes.slice(8, 32)).includes("avif")
   ) {
     return "image/avif";
   }
+  return null;
+}
+
+export function detectMediaType(
+  bytes: Uint8Array,
+  declaredType?: string | null,
+): string | null {
+  const image = detectImageType(bytes);
+  if (image) return image;
+
+  const declared = declaredType?.split(";")[0]?.trim().toLowerCase() ?? "";
+
+  // WebM (EBML header: 1A 45 DF A3)
+  if (
+    bytes.byteLength >= 4 &&
+    bytes[0] === 0x1a &&
+    bytes[1] === 0x45 &&
+    bytes[2] === 0xdf &&
+    bytes[3] === 0xa3
+  ) {
+    const probe = new TextDecoder("ascii").decode(bytes.slice(0, 128));
+    if (probe.includes("webm") || declared === "video/webm") {
+      return "video/webm";
+    }
+  }
+
+  // ISO BMFF (MP4 / QuickTime MOV): box header contains "ftyp" at byte 4..8
+  if (bytes.byteLength >= 12 && startsWith(bytes.slice(4), "ftyp")) {
+    const decoder = new TextDecoder("ascii");
+    const major = decoder.decode(bytes.slice(8, 12));
+    if (major === "qt  ") return "video/quicktime";
+    if (MP4_BRANDS.has(major)) {
+      return declared === "video/quicktime" ? "video/quicktime" : "video/mp4";
+    }
+    const brandLimit = Math.min(bytes.byteLength, 64);
+    for (let offset = 16; offset + 4 <= brandLimit; offset += 4) {
+      const brand = decoder.decode(bytes.slice(offset, offset + 4));
+      if (brand === "qt  ") return "video/quicktime";
+      if (MP4_BRANDS.has(brand)) {
+        return declared === "video/quicktime" ? "video/quicktime" : "video/mp4";
+      }
+    }
+    if (declared === "video/quicktime" || declared === "video/mp4") {
+      return declared;
+    }
+  }
+
   return null;
 }
 
@@ -84,14 +161,21 @@ function mediaJson(row: MediaRow) {
   };
 }
 
-async function readImage(request: Request): Promise<{
+async function readUploadBody(
+  request: Request,
+  allowVideo: boolean,
+): Promise<{
   bytes: ArrayBuffer;
   contentType: string;
   originalName: string;
 }> {
   const contentLength = Number(request.headers.get("Content-Length") ?? "0");
   if (contentLength > MAX_IMAGE_BYTES) {
-    throw new HttpError(413, "MEDIA_TOO_LARGE", "图片不能超过 30 MB。");
+    throw new HttpError(
+      413,
+      "MEDIA_TOO_LARGE",
+      allowVideo ? "媒体文件不能超过 30 MB。" : "图片不能超过 30 MB。",
+    );
   }
   const reader = request.body?.getReader();
   const chunks: Uint8Array[] = [];
@@ -104,7 +188,11 @@ async function readImage(request: Request): Promise<{
         size += value.byteLength;
         if (size > MAX_IMAGE_BYTES) {
           await reader.cancel();
-          throw new HttpError(413, "MEDIA_TOO_LARGE", "图片不能超过 30 MB。");
+          throw new HttpError(
+            413,
+            "MEDIA_TOO_LARGE",
+            allowVideo ? "媒体文件不能超过 30 MB。" : "图片不能超过 30 MB。",
+          );
         }
         chunks.push(value);
       }
@@ -119,13 +207,19 @@ async function readImage(request: Request): Promise<{
     offset += chunk.byteLength;
   }
   const bytes = buffer.buffer;
-  const header = new Uint8Array(bytes.slice(0, 64));
-  const contentType = detectImageType(header);
-  if (!contentType || !ALLOWED_MEDIA.has(contentType)) {
+  const header = new Uint8Array(bytes.slice(0, 128));
+  const declared = request.headers.get("Content-Type");
+  const contentType = allowVideo
+    ? detectMediaType(header, declared)
+    : detectImageType(header);
+  const allowed = allowVideo ? ALLOWED_MEDIA : ALLOWED_IMAGES;
+  if (!contentType || !allowed.has(contentType)) {
     throw new HttpError(
       415,
       "UNSUPPORTED_MEDIA",
-      "仅支持 JPEG、PNG、GIF、WebP 和 AVIF 图片。",
+      allowVideo
+        ? "仅支持 JPEG、PNG、GIF、WebP、AVIF 图片或 MP4、WebM、MOV 视频。"
+        : "仅支持 JPEG、PNG、GIF、WebP 和 AVIF 图片。",
     );
   }
   return {
@@ -136,7 +230,10 @@ async function readImage(request: Request): Promise<{
 }
 
 export async function uploadMedia(request: Request, env: Env, userId: string) {
-  const { bytes, contentType, originalName } = await readImage(request);
+  const { bytes, contentType, originalName } = await readUploadBody(
+    request,
+    true,
+  );
 
   const requestedConfigId =
     request.headers.get("X-Storage-Config-Id")?.trim() || undefined;
@@ -228,13 +325,14 @@ export async function presignMediaUpload(
     contentType?: string;
   },
 ) {
-  const contentType = input.contentType?.trim().toLowerCase() ?? "";
+  const contentType =
+    input.contentType?.split(";")[0]?.trim().toLowerCase() ?? "";
   const extension = MEDIA_EXTENSIONS[contentType];
   if (!extension) {
     throw new HttpError(
       415,
       "UNSUPPORTED_MEDIA",
-      "仅支持 JPEG、PNG、GIF、WebP 和 AVIF 图片。",
+      "仅支持 JPEG、PNG、GIF、WebP、AVIF 图片或 MP4、WebM、MOV 视频。",
     );
   }
   const config = await getStorageConfig(env, userId, input.storageConfigId);
@@ -312,25 +410,32 @@ export async function finalizeMediaUpload(
     );
   }
   if (size > MAX_IMAGE_BYTES) {
-    throw new HttpError(413, "MEDIA_TOO_LARGE", "图片不能超过 30 MB。");
+    throw new HttpError(413, "MEDIA_TOO_LARGE", "媒体文件不能超过 30 MB。");
   }
   const { response } = await signedS3Request(config, "GET", objectKey);
   if (!response.ok) {
     throw new HttpError(502, "MEDIA_UPLOAD_NOT_FOUND", "未找到已上传的媒体。");
   }
-  const { bytes, contentType } = await readImage(
-    new Request("https://media.local/image", {
+  const verifyHeaders = new Headers(response.headers);
+  verifyHeaders.set("Content-Type", ticket.content_type);
+  const { bytes, contentType } = await readUploadBody(
+    new Request("https://media.local/media", {
       method: "POST",
-      headers: response.headers,
+      headers: verifyHeaders,
       body: response.body,
       duplex: "half",
     } as RequestInit),
+    true,
   );
-  if (contentType !== ticket.content_type) {
+  const compatibleIsoVideo =
+    (contentType === "video/mp4" &&
+      ticket.content_type === "video/quicktime") ||
+    (contentType === "video/quicktime" && ticket.content_type === "video/mp4");
+  if (contentType !== ticket.content_type && !compatibleIsoVideo) {
     throw new HttpError(
       415,
       "UNSUPPORTED_MEDIA",
-      "图片实际格式与上传声明不一致。",
+      "媒体实际格式与上传声明不一致。",
     );
   }
   const sha256 = await sha256Hex(bytes);
@@ -381,7 +486,7 @@ export async function uploadAvatar(
   userId: string,
   handle: string,
 ): Promise<string> {
-  const { bytes, contentType } = await readImage(request);
+  const { bytes, contentType } = await readUploadBody(request, false);
   const objectKey = `avatars/${handle}.avif`;
   const current = await env.DB.prepare(
     "SELECT avatar_key FROM users WHERE id = ?",
@@ -414,7 +519,7 @@ export async function uploadHeader(
   userId: string,
   handle: string,
 ): Promise<string> {
-  const { bytes, contentType } = await readImage(request);
+  const { bytes, contentType } = await readUploadBody(request, false);
   const objectKey = headerObjectKey(handle);
   await env.MEDIA_CACHE.put(objectKey, bytes, {
     httpMetadata: { contentType },

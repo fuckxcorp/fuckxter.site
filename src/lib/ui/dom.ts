@@ -57,6 +57,129 @@ export function fmtCount(n: number): string {
   return t(`${wan >= 10 ? Math.round(wan) : Math.round(wan * 10) / 10}万`);
 }
 
+const activeCountRolls = new WeakMap<
+  HTMLElement,
+  { animations: Animation[]; cleanup: () => void }
+>();
+
+/**
+ * 非線性滾動＋動態模糊跳字動畫：
+ * 數字遞增時舊數向上模糊飛出、新數自下方由模糊轉清晰回彈到位；遞減時反向。
+ */
+export function animateCountText(
+  element: HTMLElement,
+  nextText: string,
+  prevValue: number,
+  nextValue: number,
+): void {
+  const prevText = element.dataset.countText ?? element.textContent ?? "";
+  element.dataset.countText = nextText;
+
+  const existing = activeCountRolls.get(element);
+  if (existing) {
+    for (const anim of existing.animations) anim.cancel();
+    existing.cleanup();
+    activeCountRolls.delete(element);
+  }
+
+  if (
+    prevValue === nextValue ||
+    prevText === nextText ||
+    !element.isConnected ||
+    matchMedia("(prefers-reduced-motion: reduce)").matches
+  ) {
+    element.textContent = nextText;
+    return;
+  }
+
+  const direction = nextValue > prevValue ? 1 : -1;
+  const outSpan = el("span", "count-roll-out");
+  outSpan.textContent = prevText;
+  outSpan.setAttribute("aria-hidden", "true");
+
+  const inSpan = el("span", "count-roll-in");
+  inSpan.textContent = nextText;
+
+  element.classList.add("is-rolling");
+  element.replaceChildren(outSpan, inSpan);
+
+  const outAnim = outSpan.animate(
+    [
+      {
+        transform: "translate3d(0, 0, 0) scale(1)",
+        filter: "blur(0px)",
+        opacity: 1,
+      },
+      {
+        transform: `translate3d(0, ${-direction * 85}%, 0) scale(0.86)`,
+        filter: "blur(4.5px)",
+        opacity: 0,
+      },
+    ],
+    {
+      duration: 280,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+      fill: "forwards",
+    },
+  );
+
+  const inAnim = inSpan.animate(
+    [
+      {
+        transform: `translate3d(0, ${direction * 85}%, 0) scale(0.86)`,
+        filter: "blur(4.5px)",
+        opacity: 0,
+      },
+      {
+        transform: "translate3d(0, 0, 0) scale(1)",
+        filter: "blur(0px)",
+        opacity: 1,
+      },
+    ],
+    {
+      duration: 340,
+      easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+      fill: "forwards",
+    },
+  );
+
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    element.classList.remove("is-rolling");
+    element.textContent = element.dataset.countText ?? nextText;
+  };
+  const record = { animations: [outAnim, inAnim], cleanup };
+  activeCountRolls.set(element, record);
+
+  void Promise.allSettled([outAnim.finished, inAnim.finished]).then(() => {
+    if (activeCountRolls.get(element) !== record) return;
+    activeCountRolls.delete(element);
+    cleanup();
+  });
+}
+
+export function updateActionCount(
+  button: HTMLElement | null | undefined,
+  nextCount: number,
+  animate = true,
+): void {
+  if (!button) return;
+  const prevCount = Number(button.dataset.count ?? "0");
+  const safeNext = Math.max(0, nextCount);
+  button.dataset.count = String(safeNext);
+  const counter = button.querySelector<HTMLElement>(".action-count");
+  if (!counter) return;
+  const nextText = safeNext > 0 ? fmtCount(safeNext) : "";
+  if (animate) {
+    animateCountText(counter, nextText, prevCount, safeNext);
+  } else {
+    counter.dataset.countText = nextText;
+    counter.textContent = nextText;
+  }
+}
+
 export function collapseSubmenus(
   scope: ParentNode,
   except?: HTMLElement | null,
@@ -267,11 +390,128 @@ export function postHead(
 }
 
 const mediaObservers = new WeakMap<HTMLElement, ResizeObserver>();
+const trackedInlineVideos = new Set<HTMLVideoElement>();
+const visibleInlineVideos = new Set<HTMLVideoElement>();
+let inlineVideoObserver: IntersectionObserver | null = null;
+let inlineVideoVisibilityBound = false;
+
+export function isVideoMedia(
+  media: Pick<PostMedia, "contentType"> | null | undefined,
+): boolean {
+  return Boolean(media?.contentType?.toLowerCase().startsWith("video/"));
+}
+
+export function isGifMedia(
+  media: Pick<PostMedia, "contentType"> | null | undefined,
+): boolean {
+  return media?.contentType?.toLowerCase() === "image/gif";
+}
+
+function shouldAutoplayInlineVideo(): boolean {
+  if (typeof document === "undefined") return false;
+  if (document.hidden) return false;
+  if (document.documentElement.classList.contains("viewer-open")) return false;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
+  return true;
+}
+
+function syncInlineVideoPlayback(video: HTMLVideoElement): void {
+  if (
+    video.isConnected &&
+    visibleInlineVideos.has(video) &&
+    shouldAutoplayInlineVideo()
+  ) {
+    video.muted = true;
+    void video.play().catch(() => {});
+  } else {
+    video.pause();
+  }
+}
+
+function ensureInlineVideoObserver(): IntersectionObserver | null {
+  if (typeof IntersectionObserver === "undefined") return null;
+  if (!inlineVideoVisibilityBound && typeof document !== "undefined") {
+    inlineVideoVisibilityBound = true;
+    document.addEventListener("visibilitychange", () => {
+      for (const video of trackedInlineVideos) syncInlineVideoPlayback(video);
+    });
+  }
+  if (!inlineVideoObserver) {
+    inlineVideoObserver = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const video = entry.target as HTMLVideoElement;
+          if (entry.isIntersecting) visibleInlineVideos.add(video);
+          else visibleInlineVideos.delete(video);
+          syncInlineVideoPlayback(video);
+        }
+      },
+      { rootMargin: "100px 0px", threshold: 0.2 },
+    );
+  }
+  return inlineVideoObserver;
+}
+
+export function observeInlineVideo(video: HTMLVideoElement): void {
+  trackedInlineVideos.add(video);
+  ensureInlineVideoObserver()?.observe(video);
+}
+
+export function observeInlineVideos(root: ParentNode): void {
+  for (const video of root.querySelectorAll<HTMLVideoElement>(
+    "video.media-video",
+  )) {
+    observeInlineVideo(video);
+  }
+}
+
+export function pauseAllInlineVideos(): void {
+  for (const video of trackedInlineVideos) {
+    video.pause();
+  }
+}
+
+export function resumeVisibleInlineVideos(): void {
+  if (!shouldAutoplayInlineVideo()) return;
+  for (const video of visibleInlineVideos) {
+    if (video.isConnected) {
+      video.muted = true;
+      void video.play().catch(() => {});
+    }
+  }
+}
 
 export function disposePostMedia(root: HTMLElement): void {
   for (const node of root.querySelectorAll<HTMLElement>(".media-carousel")) {
     mediaObservers.get(node)?.disconnect();
   }
+  for (const video of root.querySelectorAll<HTMLVideoElement>(
+    "video.media-video",
+  )) {
+    video.pause();
+    inlineVideoObserver?.unobserve(video);
+    trackedInlineVideos.delete(video);
+    visibleInlineVideos.delete(video);
+  }
+}
+
+export function setMediaVideo(
+  video: HTMLVideoElement,
+  media: PostMedia,
+  autoplay = true,
+): void {
+  const source = media.url.startsWith("/") ? apiEndpoint(media.url) : media.url;
+  video.src = source;
+  video.dataset.fullSrc = source;
+  video.dataset.contentType = media.contentType;
+  video.setAttribute("aria-label", media.alt);
+  video.muted = true;
+  video.defaultMuted = true;
+  video.loop = true;
+  video.playsInline = true;
+  video.preload = "metadata";
+  video.disablePictureInPicture = true;
+  if (autoplay) observeInlineVideo(video);
 }
 
 export function setMediaImage(
@@ -281,7 +521,12 @@ export function setMediaImage(
 ): void {
   const source = media.url.startsWith("/") ? apiEndpoint(media.url) : media.url;
   const preview = new URL(source, location.href);
-  if (!media.hdr && preview.pathname.startsWith("/media/")) {
+  if (
+    !media.hdr &&
+    !isVideoMedia(media) &&
+    !isGifMedia(media) &&
+    preview.pathname.startsWith("/media/")
+  ) {
     preview.searchParams.set("preview", "640");
     image.dataset.fullSrc = source;
   }
@@ -300,8 +545,63 @@ export function applyComicMediaLayout(
 ): void {
   if (carousel || count <= 2) return;
   list.classList.add("is-comic");
-  list.dataset.comicCount =
-    count === 3 || count === 4 || count === 9 ? String(count) : "many";
+  list.dataset.comicCount = count >= 3 && count <= 9 ? String(count) : "many";
+}
+
+export function createMediaNode(
+  media: PostMedia,
+  loading: "eager" | "lazy" = "lazy",
+  carousel = false,
+): HTMLElement {
+  const videoItem = isVideoMedia(media);
+  const node = el(
+    "div",
+    videoItem ? "media is-video" : media.hdr ? "media is-hdr" : "media",
+  );
+  if (videoItem) {
+    const video = el("video", "media-video");
+    setMediaVideo(video, media, true);
+    node.append(video);
+    const badge = el("span", "media-kind-badge");
+    badge.textContent = "VIDEO";
+    node.append(badge);
+    return node;
+  }
+
+  const image = el("img", "media-image");
+  setMediaImage(image, media, loading);
+  node.append(image);
+  if (carousel) {
+    const preview = el("button", "media-preview-open");
+    preview.type = "button";
+    preview.textContent = t("图片预览 ↗");
+    preview.setAttribute("aria-haspopup", "dialog");
+    preview.hidden = true;
+    preview.addEventListener("click", (event) => {
+      event.stopPropagation();
+      image.click();
+    });
+    node.append(preview);
+    const size = () => {
+      const tall = image.naturalHeight > image.naturalWidth * 2;
+      node.classList.toggle("is-tall", tall);
+      preview.hidden = !tall;
+    };
+    image.addEventListener("load", size, { once: true });
+    if (image.complete && image.naturalWidth) size();
+  }
+  if (isGifMedia(media)) {
+    const badge = el("span", "media-kind-badge");
+    badge.textContent = "GIF";
+    node.append(badge);
+  }
+  if (media.hdr) {
+    const badge = el("span", "media-hdr-badge");
+    badge.textContent = "HDR";
+    badge.title = "这条图片按 HDR 显示：在支持 HDR 的屏幕上不做 SDR 压暗";
+    node.append(badge);
+  }
+  return node;
 }
 
 export function postMedia(post: Post, carousel = false): HTMLElement {
@@ -310,36 +610,7 @@ export function postMedia(post: Post, carousel = false): HTMLElement {
   if (carousel && count > 3) list.classList.add("is-scrollable");
   applyComicMediaLayout(list, count, carousel);
   for (const media of post.media ?? []) {
-    const node = el("div", media.hdr ? "media is-hdr" : "media");
-    const image = el("img", "media-image");
-    setMediaImage(image, media);
-    node.append(image);
-    if (carousel) {
-      const preview = el("button", "media-preview-open");
-      preview.type = "button";
-      preview.textContent = "图片预览 ↗";
-      preview.setAttribute("aria-haspopup", "dialog");
-      preview.hidden = true;
-      preview.addEventListener("click", (event) => {
-        event.stopPropagation();
-        image.click();
-      });
-      node.append(preview);
-      const size = () => {
-        const tall = image.naturalHeight > image.naturalWidth * 2;
-        node.classList.toggle("is-tall", tall);
-        preview.hidden = !tall;
-      };
-      image.addEventListener("load", size, { once: true });
-      if (image.complete && image.naturalWidth) size();
-    }
-    if (media.hdr) {
-      const badge = el("span", "media-hdr-badge");
-      badge.textContent = "HDR";
-      badge.title = "这条图片按 HDR 显示：在支持 HDR 的屏幕上不做 SDR 压暗";
-      node.append(badge);
-    }
-    list.append(node);
+    list.append(createMediaNode(media, "lazy", carousel));
   }
   if (!carousel || (post.media?.length ?? 0) < 2) return list;
   list.classList.add("is-scrollable");

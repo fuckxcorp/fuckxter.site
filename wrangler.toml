@@ -47,7 +47,7 @@ remote = true
 [vars]
 FUCKXTER_ORIGINS = "https://api.fuckxter.site,https://fuckxter.site,https://www.fuckxter.site"
 FUCKXTER_API_ORIGIN = "https://api.fuckxter.site"
-MAIL_FROM = "FuckXter <noreply@867678.xyz>"
+MAIL_FROM = "FXTeR <noreply@867678.xyz>"
 
 [[routes]]
 pattern = "fuckxter.site"

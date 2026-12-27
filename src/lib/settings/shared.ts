@@ -15,7 +15,7 @@ export function setStatus(element: HTMLElement | null, message: string): void {
 
 export function downloadRecoveryCodes(codes: string[]): void {
   const content = [
-    "FuckXter 恢复密钥",
+    "FXTeR 恢复密钥",
     `生成时间：${new Date().toLocaleString(getLocale())}`,
     "",
     ...codes,
@@ -26,7 +26,7 @@ export function downloadRecoveryCodes(codes: string[]): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = "fuckxter-recovery-codes.txt";
+  link.download = "fxter-recovery-codes.txt";
   document.body.append(link);
   link.click();
   link.remove();

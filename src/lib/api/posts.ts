@@ -121,9 +121,15 @@ export async function getPostByPath(
 export function getUserPostPage(
   handle: string,
   cursor: string | null = null,
+  options?: { q?: string; before?: string },
 ): Promise<UserPostPage> {
   return apiRequest<UserPostPage>(
-    `/users/${encodeURIComponent(handle)}/posts?${buildQuery({ cursor, limit: "12" })}`,
+    `/users/${encodeURIComponent(handle)}/posts?${buildQuery({
+      cursor,
+      limit: "12",
+      q: options?.q || null,
+      before: options?.before || null,
+    })}`,
   );
 }
 

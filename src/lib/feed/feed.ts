@@ -6,6 +6,7 @@ import {
   draftKey,
 } from "./draft";
 import { preloadPost, preloadUser } from "./post-request";
+import { emitLocalPostStats, subscribePostStats } from "./live-stats";
 import { confirmTranslated, t } from "../i18n";
 import { navigate } from "astro:transitions/client";
 import {
@@ -32,19 +33,25 @@ import {
   avatarGradient,
   collapseSubmenus,
   el,
-  fmtCount,
   hidePanel,
   isPanelOpen,
+  isVideoMedia,
   postMetaText,
   renderPost,
   showPanel,
   setFollowButtonState,
+  setMediaVideo,
   showToast,
   statusRow,
+  updateActionCount,
 } from "../ui/dom";
 import { ApiError, apiEndpoint } from "../core/http";
 import { openPostShareMenu } from "../ui/share";
 import { openPostRepostMenu, quotePost } from "../ui/repost";
+import {
+  openVideoCompressor,
+  prepareMediaFilesForUpload,
+} from "../ui/video-compressor";
 import type {
   FeedTab,
   Post,
@@ -160,9 +167,8 @@ function readColumnChoice(): ColumnChoice {
     }
   } catch {}
 
-  // 未保存偏好时始终采用自适应列数；具体列数再由 autoColumnCount
-  // 按当前视口决定，不能把首次访问固化成 1 列或 2 列偏好。
-  return "auto";
+  // 默认采用聚焦中央视野的单列流；用户可在「个性化」中自由切换 2 列、3 列或自动多列。
+  return "1";
 }
 
 interface FeedState {
@@ -298,6 +304,7 @@ export function mountFeed(container: HTMLElement): FeedControls {
   const composerAvatar =
     container.querySelector<HTMLElement>(".composer .avatar")!;
   let selectedMedia: PostMedia[] = [];
+  const selectedVideoFiles = new Map<string, File>();
   let draftOwner = getAccount() ? draftKey(getAccount()!) : null;
   const clearDraft = () => clearAccountDraft(getAccount());
   const readDraft = () => readAccountDraft(getAccount());
@@ -333,20 +340,78 @@ export function mountFeed(container: HTMLElement): FeedControls {
     mediaPreviewImages.replaceChildren(
       ...media.map((item) => {
         const preview = el("div", "composer-preview-item");
-        const image = el("img", "media-image");
-        image.src = item.url.startsWith("/") ? apiEndpoint(item.url) : item.url;
-        image.alt = item.alt;
+        if (isVideoMedia(item)) {
+          const video = el("video", "media-video");
+          setMediaVideo(video, item, true);
+          const badge = el("span", "media-kind-badge");
+          badge.textContent = "VIDEO";
+          preview.append(video, badge);
+        } else {
+          const image = el("img", "media-image");
+          image.src = item.url.startsWith("/")
+            ? apiEndpoint(item.url)
+            : item.url;
+          image.alt = item.alt;
+          preview.append(image);
+        }
         const remove = el("button", "composer-preview-remove");
         remove.type = "button";
-        remove.textContent = "移除";
+        remove.textContent = t("移除");
         remove.setAttribute("aria-label", `移除附件 ${item.alt}`);
         remove.addEventListener("click", () => {
           selectedMedia = selectedMedia.filter((media) => media.id !== item.id);
+          selectedVideoFiles.delete(item.id);
           hdrMedia.delete(item.id);
           showMediaPreview(selectedMedia);
           syncComposer();
         });
-        preview.append(image, remove);
+        if (isVideoMedia(item) && selectedVideoFiles.has(item.id)) {
+          const compress = el("button", "composer-preview-compress");
+          compress.type = "button";
+          compress.textContent = t("压缩");
+          compress.addEventListener("click", async () => {
+            const rawFile = selectedVideoFiles.get(item.id);
+            if (!rawFile || uploadingMedia) return;
+            try {
+              const compressed = await openVideoCompressor(rawFile);
+              if (!compressed) return;
+              const idx = selectedMedia.findIndex((m) => m.id === item.id);
+              if (idx < 0) return;
+              uploadingMedia = true;
+              attachMediaBtn.disabled = true;
+              mediaStatus.textContent = t("上传中…");
+              mediaStatus.hidden = false;
+              syncComposer();
+              const mode =
+                localStorage.getItem("fk-upload-mode") === "direct"
+                  ? "direct"
+                  : "proxy";
+              const uploaded = await uploadMedia(
+                compressed,
+                selectedStorageId || undefined,
+                (percent) => {
+                  mediaStatus.textContent = `上传中 ${percent}%`;
+                },
+                mode,
+              );
+              selectedVideoFiles.delete(item.id);
+              selectedVideoFiles.set(uploaded.id, compressed);
+              selectedMedia[idx] = uploaded;
+              mediaStatus.hidden = true;
+              showMediaPreview(selectedMedia);
+            } catch (error) {
+              mediaStatus.textContent =
+                error instanceof Error ? error.message : t("上传失败，请重试");
+              mediaStatus.hidden = false;
+            } finally {
+              uploadingMedia = false;
+              attachMediaBtn.disabled = false;
+              syncComposer();
+            }
+          });
+          preview.append(compress);
+        }
+        preview.append(remove);
         return preview;
       }),
     );
@@ -581,6 +646,7 @@ export function mountFeed(container: HTMLElement): FeedControls {
     search: null,
   };
 
+  const mainRoot = container.querySelector<HTMLElement>(".main");
   let columnsRoot: HTMLElement | null = null;
   let columns: HTMLElement[] = [];
   let activeColumnCount = 0;
@@ -630,6 +696,13 @@ export function mountFeed(container: HTMLElement): FeedControls {
     );
   };
   const placePosts = (nodes: HTMLElement[], fresh = false): void => {
+    if (!nodes.length || !columns.length) return;
+    if (columns.length === 1) {
+      const fragment = document.createDocumentFragment();
+      for (const node of nodes) fragment.append(node);
+      columns[0].append(fragment);
+      return;
+    }
     const width = columns[0]?.clientWidth || innerWidth / columns.length;
     const heights = fresh
       ? columns.map(() => 0)
@@ -645,6 +718,7 @@ export function mountFeed(container: HTMLElement): FeedControls {
 
   const ensureLayout = (): void => {
     const count = columnCount();
+    mainRoot?.classList.toggle("is-single-feed", count === 1);
     if (columnsRoot && count === activeColumnCount) return;
     const root = buildColumns(count);
     if (columnsRoot) columnsRoot.replaceWith(root);
@@ -762,7 +836,13 @@ export function mountFeed(container: HTMLElement): FeedControls {
     { rootMargin: "1500px 0px" },
   );
   const trimCards = () => {
-    if (disposed || feedMotion || orderedPosts.length <= 60) return;
+    if (
+      disposed ||
+      feedMotion ||
+      feed.classList.contains("is-switching") ||
+      orderedPosts.length <= 60
+    )
+      return;
     const offscreen = orderedPosts
       .filter((node) => !node.classList.contains("post-placeholder"))
       .map((node) => ({ node, rect: node.getBoundingClientRect() }))
@@ -883,7 +963,7 @@ export function mountFeed(container: HTMLElement): FeedControls {
     frozenStyles.clear();
   };
 
-  const clearFeedMotion = (freeze = false) => {
+  const clearFeedMotion = (freeze = false, keepSwitching = false) => {
     const snapshots =
       freeze && feedAnimations.length
         ? orderedPosts.map((node) => {
@@ -906,10 +986,18 @@ export function mountFeed(container: HTMLElement): FeedControls {
     }
     if (!freeze) {
       restorePostStyles();
-      feed.classList.remove("is-switching");
-      requestAnimationFrame(trimCards);
+      feed.classList.remove("is-entering-prep");
+      if (!keepSwitching) {
+        feed.classList.remove("is-switching");
+        requestAnimationFrame(trimCards);
+      }
     }
   };
+
+  const nextFrame = () =>
+    new Promise<void>((resolve) => {
+      requestAnimationFrame(() => resolve());
+    });
 
   const animatePosts = async (
     entering: boolean,
@@ -919,7 +1007,19 @@ export function mountFeed(container: HTMLElement): FeedControls {
     if (feedMotion?.entering === entering) return feedMotion.finished;
     const interrupted = feedMotion !== null || resume;
     if (interrupted) clearFeedMotion(true);
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      feed.classList.remove("is-entering-prep");
+      return;
+    }
+    if (
+      entering &&
+      !interrupted &&
+      feed.classList.contains("is-entering-prep")
+    ) {
+      const seqBefore = state.seq;
+      await nextFrame();
+      if (disposed || seqBefore !== state.seq) return;
+    }
     const visible = nodes
       .map((node) => ({ node, rect: node.getBoundingClientRect() }))
       .filter(
@@ -934,41 +1034,58 @@ export function mountFeed(container: HTMLElement): FeedControls {
       );
     const step = interrupted
       ? 0
-      : Math.min(36, 180 / Math.max(1, visible.length - 1));
-    const animations = visible.map(({ node }, index) => {
-      const style = getComputedStyle(node);
-      const opacity = entering && !interrupted ? 0 : Number(style.opacity);
+      : Math.min(34, 150 / Math.max(1, visible.length - 1));
+    // 读写分离：先一次性读取当前状态，再统一发起 WAAPI，避免循环内交替触发重排
+    const states =
+      entering && !interrupted
+        ? visible.map(({ node }) => ({
+            node,
+            opacity: 0,
+            transform: "translate3d(-10px, -8px, 0) scale(0.98)",
+          }))
+        : visible.map(({ node }) => {
+            const style = getComputedStyle(node);
+            return {
+              node,
+              opacity: Number(style.opacity),
+              transform:
+                style.transform === "none"
+                  ? "translate3d(0, 0, 0) scale(1)"
+                  : style.transform,
+            };
+          });
+    const animations = states.map(({ node, opacity, transform }, index) => {
       const remaining = entering ? 1 - opacity : opacity;
       return node.animate(
         [
           {
             opacity,
-            transform:
-              entering && !interrupted
-                ? "translate(-10px, -8px) scale(0.98)"
-                : style.transform,
+            transform,
           },
           {
             opacity: entering ? 1 : 0,
-            transform: entering ? "none" : "translate(8px, 6px) scale(0.98)",
+            transform: entering
+              ? "translate3d(0, 0, 0) scale(1)"
+              : "translate3d(8px, 6px, 0) scale(0.98)",
           },
         ],
         {
           duration: interrupted
             ? remaining < 0.001
               ? 0
-              : Math.max(100, (entering ? 380 : 180) * remaining)
+              : Math.max(100, (entering ? 360 : 170) * remaining)
             : entering
-              ? 380
-              : 180,
+              ? 360
+              : 170,
           delay: index * step,
           easing: entering
-            ? "cubic-bezier(0.25, 0.1, 0.25, 1)"
+            ? "cubic-bezier(0.22, 1, 0.36, 1)"
             : "cubic-bezier(0.4, 0, 0.6, 1)",
           fill: "both",
         },
       );
     });
+    feed.classList.remove("is-entering-prep");
     feedAnimations = animations;
     const finished = Promise.allSettled(
       animations.map((animation) => animation.finished),
@@ -1037,17 +1154,24 @@ export function mountFeed(container: HTMLElement): FeedControls {
         return;
       }
       const cached = replace ? readCachedFeed(state.tab) : null;
+      // 立刻并行发起时间线请求，不阻塞离场/入场动画
+      const timelinePromise = getTimeline(
+        state.tab,
+        replace ? null : state.cursor,
+        controller.signal,
+      );
       let paintedFromCache = false;
       let cachedSig = "";
+      let cacheEnter: Promise<void> | null = null;
       if (replace && cached && cached.posts.length > 0) {
         if (transition) {
           feed.classList.add("is-switching");
           await animatePosts(false);
           if (seq !== state.seq) return;
         }
+        clearFeedMotion(false, transition);
+        if (transition) feed.classList.add("is-entering-prep");
         resetFeed();
-        clearFeedMotion();
-        if (transition) feed.classList.add("is-switching");
         addPosts(cached.posts);
         state.cursor = cached.nextCursor;
         state.done = cached.nextCursor === null;
@@ -1057,14 +1181,13 @@ export function mountFeed(container: HTMLElement): FeedControls {
         paintedFromCache = true;
         cachedSig = feedSignature(cached.posts);
         dismissHomeSplash();
-        void animatePosts(true, false, orderedPosts);
+        cacheEnter = animatePosts(true, false, orderedPosts);
       }
 
-      const page = await getTimeline(
-        state.tab,
-        replace ? null : state.cursor,
-        controller.signal,
-      );
+      const page = await timelinePromise;
+      if (cacheEnter) {
+        await cacheEnter;
+      }
       if (seq !== state.seq) return;
       if (replace) {
         writeCachedFeed(state.tab, page);
@@ -1089,9 +1212,11 @@ export function mountFeed(container: HTMLElement): FeedControls {
         if (seq !== state.seq) return;
       }
       if (replace) {
+        clearFeedMotion(false, transition && !paintedFromCache);
+        if (transition && !paintedFromCache) {
+          feed.classList.add("is-entering-prep");
+        }
         resetFeed();
-        clearFeedMotion();
-        if (transition && !paintedFromCache) feed.classList.add("is-switching");
       }
       const previousCount = orderedPosts.length;
       addPosts(page.posts);
@@ -1290,9 +1415,45 @@ export function mountFeed(container: HTMLElement): FeedControls {
   };
 
   const setCount = (button: HTMLElement, count: number) => {
-    button.querySelector<HTMLElement>(".action-count")!.textContent =
-      count > 0 ? fmtCount(count) : "";
+    updateActionCount(button, count, true);
   };
+
+  const applyLiveStats = (update: {
+    postId: string;
+    likes: number;
+    replies: number;
+    reposts: number;
+    views?: number;
+  }) => {
+    const post = postsById.get(update.postId);
+    if (post) {
+      post.stats.likes = update.likes;
+      post.stats.replies = update.replies;
+      post.stats.reposts = update.reposts;
+      if (typeof update.views === "number") post.stats.views = update.views;
+    }
+    for (const node of orderedPosts) {
+      if (node.dataset.postId !== update.postId) continue;
+      updateActionCount(
+        node.querySelector<HTMLElement>('[data-action="reply"]'),
+        update.replies,
+        true,
+      );
+      updateActionCount(
+        node.querySelector<HTMLElement>('[data-action="repost"]'),
+        update.reposts,
+        true,
+      );
+      updateActionCount(
+        node.querySelector<HTMLElement>('[data-action="like"]'),
+        update.likes,
+        true,
+      );
+    }
+  };
+  const unsubscribeLiveStats = subscribePostStats(applyLiveStats, () =>
+    [...postsById.keys()].slice(0, 50),
+  );
 
   // 指针按下瞬间提前预热帖子详情、回帖与作者资料，把点击抬起+离场动画的 200ms 用来跑完网络往返
   feed.addEventListener(
@@ -1449,7 +1610,6 @@ export function mountFeed(container: HTMLElement): FeedControls {
       flashCount(button);
       const current = Number(button.dataset.count ?? "0");
       const optimistic = Math.max(0, current + (willActive ? 1 : -1));
-      button.dataset.count = String(optimistic);
       setCount(button, optimistic);
       button.disabled = true;
       try {
@@ -1461,16 +1621,29 @@ export function mountFeed(container: HTMLElement): FeedControls {
           const result = await toggleLike(id, willActive);
           serverCount = result.likes;
           serverActive = result.liked;
+          post.stats.likes = serverCount;
           invalidateFeedCache();
+          emitLocalPostStats({
+            postId: id,
+            likes: post.stats.likes,
+            replies: post.stats.replies,
+            reposts: post.stats.reposts,
+          });
         } else {
           const result = await toggleRepost(id, willActive);
           serverCount = result.reposts;
           serverActive = result.reposted;
           resultPost = result.post;
           resultThreadId = result.threadId;
+          post.stats.reposts = serverCount;
           invalidateFeedCache();
+          emitLocalPostStats({
+            postId: result.id,
+            likes: post.stats.likes,
+            replies: post.stats.replies,
+            reposts: post.stats.reposts,
+          });
         }
-        button.dataset.count = String(serverCount);
         setCount(button, serverCount);
         button.classList.toggle(activeClass, serverActive);
         if (action === "repost") {
@@ -1498,14 +1671,12 @@ export function mountFeed(container: HTMLElement): FeedControls {
               '[data-action="repost"]',
             )!;
             control.classList.toggle("is-reposted", serverActive);
-            control.dataset.count = String(serverCount);
             setCount(control, serverCount);
           }
           showToast(serverActive ? "已转发到你的动态" : "已取消转发");
         }
       } catch (error) {
         button.classList.toggle(activeClass, !willActive);
-        button.dataset.count = String(current);
         setCount(button, current);
         if (error instanceof ApiError && error.status === 401) {
           requestAuthentication();
@@ -1644,8 +1815,11 @@ export function mountFeed(container: HTMLElement): FeedControls {
       localStorage.getItem("fk-upload-mode") === "direct" ? "direct" : "proxy";
     const results = await Promise.allSettled(
       files.map(async (file, index) => {
-        const { isHdrImage } = await import("../core/hdr");
-        const hdr = await isHdrImage(file);
+        let hdr = false;
+        if (!file.type.startsWith("video/")) {
+          const { isHdrImage } = await import("../core/hdr");
+          hdr = await isHdrImage(file);
+        }
         const media = await uploadMedia(
           file,
           selectedStorageId || undefined,
@@ -1664,8 +1838,12 @@ export function mountFeed(container: HTMLElement): FeedControls {
     );
     const errors: unknown[] = [];
     results.forEach((result, index) => {
-      if (result.status === "fulfilled") selectedMedia.push(result.value);
-      else {
+      if (result.status === "fulfilled") {
+        selectedMedia.push(result.value);
+        if (files[index].type.startsWith("video/")) {
+          selectedVideoFiles.set(result.value.id, files[index]);
+        }
+      } else {
         failedMedia.push(files[index]);
         errors.push(result.reason);
       }
@@ -1704,18 +1882,31 @@ export function mountFeed(container: HTMLElement): FeedControls {
   mediaInput.addEventListener("change", async () => {
     const selected = [...(mediaInput.files ?? [])];
     if (selected.length + selectedMedia.length > MAX_MEDIA) {
-      mediaStatus.textContent = `每条帖子最多上传 ${MAX_MEDIA} 张图片。`;
+      mediaStatus.textContent = t(`每条帖子最多上传 ${MAX_MEDIA} 张图片。`);
       mediaStatus.hidden = false;
       mediaInput.value = "";
       return;
     }
-    const files = selected;
-    if (!files.length) return;
+    if (!selected.length) return;
+    let files = selected;
     try {
+      const prepared = await prepareMediaFilesForUpload(selected);
+      if (prepared.oversizedImage) {
+        mediaStatus.textContent = t("媒体文件不能超过 30 MB。");
+        mediaStatus.hidden = false;
+        mediaInput.value = "";
+        return;
+      }
+      if (prepared.cancelled || !prepared.files.length) {
+        mediaInput.value = "";
+        return;
+      }
+      files = prepared.files;
       await uploadFiles(files, true);
     } catch (error) {
       mediaStatus.textContent =
-        error instanceof Error ? error.message : "图片上传失败";
+        error instanceof Error ? error.message : t("上传失败，请重试");
+      mediaStatus.hidden = false;
       uploadingMedia = false;
       attachMediaBtn.disabled = false;
       mediaInput.value = "";
@@ -1799,6 +1990,7 @@ export function mountFeed(container: HTMLElement): FeedControls {
       sizeObserver.disconnect();
       virtualObserver.disconnect();
       clearFeedMotion();
+      unsubscribeLiveStats();
       observer.disconnect();
       for (const node of orderedPosts) disposePostMedia(node);
       viewObserver.disconnect();

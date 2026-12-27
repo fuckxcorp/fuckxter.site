@@ -173,6 +173,84 @@ export function getStaticPaths() {
               />
             </div>
           </div>
+          <div class="user-tools" data-role="user-tools" aria-label="筛选帖子">
+            <form
+              class="user-search-form"
+              data-role="user-search-form"
+              role="search"
+            >
+              <svg
+                class="user-tool-icon"
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="11" cy="11" r="8"></circle>
+                <path d="m21 21-4.35-4.35"></path>
+              </svg>
+              <input
+                type="search"
+                class="user-search-input"
+                data-role="user-post-search"
+                placeholder="搜索该用户的帖子"
+                aria-label="搜索该用户的帖子"
+                autocomplete="off"
+              />
+              <button
+                type="button"
+                class="user-tool-clear"
+                data-role="user-search-clear"
+                aria-label="清空搜索"
+                hidden
+              >
+                &times;
+              </button>
+            </form>
+
+            <label class="user-date-jump" title="跳转到指定日期及更早的帖子">
+              <svg
+                class="user-tool-icon"
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <rect x="3" y="4" width="18" height="18" rx="2"></rect>
+                <path d="M16 2v4M8 2v4M3 10h18"></path>
+              </svg>
+              <span class="user-date-label">按日期跳转</span>
+              <input
+                type="date"
+                class="user-date-input"
+                data-role="user-post-date"
+                aria-label="按日期跳转"
+              />
+            </label>
+          </div>
+          <div class="user-filter-bar" data-role="user-filter-bar" hidden>
+            <span
+              class="user-filter-summary"
+              data-role="user-filter-summary"
+            ></span>
+            <button
+              type="button"
+              class="user-filter-reset"
+              data-role="user-filter-reset"
+            >
+              返回最新
+            </button>
+          </div>
           <section
             class="user-posts"
             data-role="user-posts"

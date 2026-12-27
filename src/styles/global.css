@@ -1135,11 +1135,12 @@ body {
   flex: 0 0 auto;
 }
 
-/* 超過 2 張圖（非首頁輪播）：俐落無邊框斜切留白漫畫分格 */
+/* 超過 2 張圖（非首頁輪播）：俐落無邊框斜切留白漫畫分格（限制最大寬度避免寬屏過大） */
 .media-list.is-comic {
   display: block;
   position: relative;
   width: 100%;
+  max-width: min(100%, 600px);
   margin-top: 0.75rem;
   border-radius: 16px;
   overflow: hidden;
@@ -1153,18 +1154,99 @@ body {
   aspect-ratio: 16 / 11;
 }
 
+.media-list.is-comic[data-comic-count="5"],
+.media-list.is-comic[data-comic-count="6"] {
+  aspect-ratio: 4 / 3;
+}
+
+.media-list.is-comic[data-comic-count="7"] {
+  max-width: min(100%, 580px);
+  aspect-ratio: 11 / 10;
+}
+
+.media-list.is-comic[data-comic-count="8"],
 .media-list.is-comic[data-comic-count="9"] {
+  max-width: min(100%, 560px);
   aspect-ratio: 10 / 9;
+}
+
+/* 詳情頁／個人主頁／歷史頁的 1 張與 2 張圖：解除 260px 過小限制，比例舒展且與寬度協調 */
+.media-list.is-detail:not(.is-comic):not(.is-scrollable),
+.user-posts .media-list:not(.is-comic):not(.is-scrollable) {
+  margin-top: 0.75rem;
+}
+
+:is(.media-list.is-detail, .user-posts .media-list):not(.is-comic):has(
+    > .media:only-child
+  )
+  > .media {
+  margin-top: 0;
+  width: fit-content;
+  max-width: min(100%, 560px);
+  max-height: min(56svh, 460px);
+  border: 0;
+  border-radius: 14px;
+}
+
+:is(.media-list.is-detail, .user-posts .media-list):not(.is-comic):has(
+    > .media:only-child
+  )
+  > .media
+  :is(img.media-image, video.media-video) {
+  width: auto;
+  height: auto;
+  max-width: min(100%, 560px);
+  max-height: min(56svh, 460px);
+  object-fit: contain;
+}
+
+:is(.media-list.is-detail, .user-posts .media-list):not(.is-comic):has(
+    > .media:nth-child(2):last-child
+  ) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+  width: 100%;
+  max-width: min(100%, 620px);
+}
+
+:is(.media-list.is-detail, .user-posts .media-list):not(.is-comic):has(
+    > .media:nth-child(2):last-child
+  )
+  > .media {
+  margin-top: 0;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-width: none;
+  max-height: none;
+  aspect-ratio: 4 / 3;
+  border: 0;
+  border-radius: 12px;
+}
+
+:is(.media-list.is-detail, .user-posts .media-list):not(.is-comic):has(
+    > .media:nth-child(2):last-child
+  )
+  > .media
+  :is(img.media-image, video.media-video) {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  object-fit: cover;
 }
 
 .media-list.is-comic[data-comic-count="3"] > .media,
 .media-list.is-comic[data-comic-count="4"] > .media,
+.media-list.is-comic[data-comic-count="5"] > .media,
+.media-list.is-comic[data-comic-count="6"] > .media,
+.media-list.is-comic[data-comic-count="7"] > .media,
+.media-list.is-comic[data-comic-count="8"] > .media,
 .media-list.is-comic[data-comic-count="9"] > .media {
   position: absolute;
-  inset: 0;
+  inset: auto;
   margin: 0;
-  width: 100%;
-  height: 100%;
   min-width: 0;
   min-height: 0;
   max-width: none;
@@ -1173,11 +1255,7 @@ body {
   border-radius: 0;
 }
 
-.media-list.is-comic[data-comic-count="9"] > .media {
-  inset: auto;
-}
-
-.media-list.is-comic > .media img.media-image {
+.media-list.is-comic > .media :is(img.media-image, video.media-video) {
   width: 100%;
   height: 100%;
   max-width: none;
@@ -1186,68 +1264,278 @@ body {
   transition: transform 240ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.media-list.is-comic > .media:hover img.media-image {
+.media-list.is-comic > .media:hover :is(img.media-image, video.media-video) {
   transform: scale(1.035);
 }
 
-/* 3 張圖：左側大斜切主格 + 右側上下斜分兩格（統一 8px 斜向留白縫隙） */
+/* 3 張圖：每格獨立緊湊邊界盒＋局部斜切，讓主體居中飽滿且點擊命中精準 */
 .media-list.is-comic[data-comic-count="3"] > .media:nth-child(1) {
-  clip-path: polygon(0 0, calc(54% - 4px) 0, calc(44% - 4px) 100%, 0 100%);
+  left: 0;
+  top: 0;
+  width: 53.5%;
+  height: 100%;
+  clip-path: polygon(0% 0%, 100% 0%, 81.31% 100%, 0% 100%);
 }
 
 .media-list.is-comic[data-comic-count="3"] > .media:nth-child(2) {
-  clip-path: polygon(
-    calc(54% + 4px) 0,
-    100% 0,
-    100% calc(46% - 4px),
-    calc(48.7% + 4px) calc(53% - 4px)
-  );
+  left: 49.7%;
+  top: 0;
+  width: 50.3%;
+  height: 52.5%;
+  clip-path: polygon(9.54% 0%, 100% 0%, 100% 88.57%, 0% 100%);
 }
 
 .media-list.is-comic[data-comic-count="3"] > .media:nth-child(3) {
-  clip-path: polygon(
-    calc(48.7% + 4px) calc(53% + 4px),
-    100% calc(46% + 4px),
-    100% 100%,
-    calc(44% + 4px) 100%
-  );
+  left: 44.5%;
+  top: 48%;
+  width: 55.5%;
+  height: 52%;
+  clip-path: polygon(9.01% 11.54%, 100% 0%, 100% 100%, 0% 100%);
 }
 
-/* 4 張圖：貫穿中軸斜斬 + 左右錯位斜切四分鏡（統一 8px 斜向留白縫隙） */
+/* 4 張圖：2×2 動態斜切四宮格（每格獨立緊湊邊界盒＋均勻斜向留白縫隙） */
 .media-list.is-comic[data-comic-count="4"] > .media:nth-child(1) {
-  clip-path: polygon(
-    0 0,
-    calc(55% - 4px) 0,
-    calc(49.7% - 4px) calc(53% - 4px),
-    0 calc(46% - 4px)
-  );
+  left: 0;
+  top: 0;
+  width: 55%;
+  height: 51.5%;
+  clip-path: polygon(0% 0%, 100% 0%, 90% 100%, 0% 88.35%);
 }
 
 .media-list.is-comic[data-comic-count="4"] > .media:nth-child(2) {
-  clip-path: polygon(
-    calc(55% + 4px) 0,
-    100% 0,
-    100% calc(40% - 4px),
-    calc(50.3% + 4px) calc(47% - 4px)
-  );
+  left: 50.7%;
+  top: 0;
+  width: 49.3%;
+  height: 57%;
+  clip-path: polygon(11.16% 0%, 100% 0%, 100% 100%, 0% 90.53%);
 }
 
 .media-list.is-comic[data-comic-count="4"] > .media:nth-child(3) {
-  clip-path: polygon(
-    0 calc(46% + 4px),
-    calc(49.7% - 4px) calc(53% + 4px),
-    calc(45% - 4px) 100%,
-    0 100%
-  );
+  left: 0;
+  top: 47%;
+  width: 49.3%;
+  height: 53%;
+  clip-path: polygon(0% 0%, 100% 11.32%, 89.25% 100%, 0% 100%);
 }
 
 .media-list.is-comic[data-comic-count="4"] > .media:nth-child(4) {
-  clip-path: polygon(
-    calc(50.3% + 4px) calc(47% + 4px),
-    100% calc(40% + 4px),
-    100% 100%,
-    calc(45% + 4px) 100%
-  );
+  left: 45.2%;
+  top: 53.1%;
+  width: 54.8%;
+  height: 46.9%;
+  clip-path: polygon(9.67% 0%, 100% 11.51%, 100% 100%, 0% 100%);
+}
+
+/* 5 張圖：上 2 大格＋下 3 動態斜切格（零缺角完整漫畫跨頁） */
+.media-list.is-comic[data-comic-count="5"] > .media:nth-child(1) {
+  left: 0%;
+  top: 0%;
+  width: 56.4%;
+  height: 51.25%;
+  clip-path: polygon(0% 0%, 100% 0%, 89.36% 94.1%, 0% 100%);
+}
+
+.media-list.is-comic[data-comic-count="5"] > .media:nth-child(2) {
+  left: 51.6%;
+  top: 0%;
+  width: 48.4%;
+  height: 48.15%;
+  clip-path: polygon(12.4% 0%, 100% 0%, 100% 93.97%, 0% 100%);
+}
+
+.media-list.is-comic[data-comic-count="5"] > .media:nth-child(3) {
+  left: 0%;
+  top: 50.87%;
+  width: 31.4%;
+  height: 49.13%;
+  clip-path: polygon(0% 3.83%, 100% 0%, 84.08% 100%, 0% 100%);
+}
+
+.media-list.is-comic[data-comic-count="5"] > .media:nth-child(4) {
+  left: 27.6%;
+  top: 48.71%;
+  width: 39.8%;
+  height: 51.29%;
+  clip-path: polygon(12.56% 4.07%, 100% 0%, 87.44% 100%, 0% 100%);
+}
+
+.media-list.is-comic[data-comic-count="5"] > .media:nth-child(5) {
+  left: 63.6%;
+  top: 46.75%;
+  width: 36.4%;
+  height: 53.25%;
+  clip-path: polygon(13.74% 3.54%, 100% 0%, 100% 100%, 0% 100%);
+}
+
+/* 6 張圖：上下反向交錯斜切六宮格 */
+.media-list.is-comic[data-comic-count="6"] > .media:nth-child(1) {
+  left: 0%;
+  top: 0%;
+  width: 35.4%;
+  height: 49.07%;
+  clip-path: polygon(0% 0%, 100% 0%, 85.88% 100%, 0% 96.28%);
+}
+
+.media-list.is-comic[data-comic-count="6"] > .media:nth-child(2) {
+  left: 31.6%;
+  top: 0%;
+  width: 37.8%;
+  height: 51.11%;
+  clip-path: polygon(13.23% 0%, 100% 0%, 86.77% 100%, 0% 96.15%);
+}
+
+.media-list.is-comic[data-comic-count="6"] > .media:nth-child(3) {
+  left: 65.6%;
+  top: 0%;
+  width: 34.4%;
+  height: 53.25%;
+  clip-path: polygon(14.53% 0%, 100% 0%, 100% 100%, 0% 96.12%);
+}
+
+.media-list.is-comic[data-comic-count="6"] > .media:nth-child(4) {
+  left: 0%;
+  top: 48.75%;
+  width: 33.4%;
+  height: 51.25%;
+  clip-path: polygon(0% 0%, 85.03% 3.32%, 100% 100%, 0% 100%);
+}
+
+.media-list.is-comic[data-comic-count="6"] > .media:nth-child(5) {
+  left: 29.6%;
+  top: 50.53%;
+  width: 37.8%;
+  height: 49.47%;
+  clip-path: polygon(0% 0%, 86.77% 3.98%, 100% 100%, 13.23% 100%);
+}
+
+.media-list.is-comic[data-comic-count="6"] > .media:nth-child(6) {
+  left: 63.6%;
+  top: 52.57%;
+  width: 36.4%;
+  height: 47.43%;
+  clip-path: polygon(0% 0%, 100% 4.6%, 100% 100%, 13.74% 100%);
+}
+
+/* 7 張圖：2＋3＋2 三層電影感斜切漫畫分鏡 */
+.media-list.is-comic[data-comic-count="7"] > .media:nth-child(1) {
+  left: 0%;
+  top: 0%;
+  width: 54.4%;
+  height: 33.35%;
+  clip-path: polygon(0% 0%, 100% 0%, 90.81% 94.07%, 0% 100%);
+}
+
+.media-list.is-comic[data-comic-count="7"] > .media:nth-child(2) {
+  left: 50.6%;
+  top: 0%;
+  width: 49.4%;
+  height: 31.33%;
+  clip-path: polygon(10.12% 0%, 100% 0%, 100% 93.69%, 0% 100%);
+}
+
+.media-list.is-comic[data-comic-count="7"] > .media:nth-child(3) {
+  left: 0%;
+  top: 33.43%;
+  width: 35.4%;
+  height: 33.33%;
+  clip-path: polygon(0% 3.65%, 85.88% 0%, 100% 100%, 0% 95.75%);
+}
+
+.media-list.is-comic[data-comic-count="7"] > .media:nth-child(4) {
+  left: 31.6%;
+  top: 32.07%;
+  width: 37.8%;
+  height: 36.05%;
+  clip-path: polygon(0% 3.64%, 86.77% 0%, 100% 100%, 13.23% 96.36%);
+}
+
+.media-list.is-comic[data-comic-count="7"] > .media:nth-child(5) {
+  left: 65.6%;
+  top: 30.65%;
+  width: 34.4%;
+  height: 38.7%;
+  clip-path: polygon(0% 3.56%, 100% 0%, 100% 100%, 14.53% 96.96%);
+}
+
+.media-list.is-comic[data-comic-count="7"] > .media:nth-child(6) {
+  left: 0%;
+  top: 66.65%;
+  width: 47.4%;
+  height: 33.35%;
+  clip-path: polygon(0% 0%, 100% 5.69%, 89.45% 100%, 0% 100%);
+}
+
+.media-list.is-comic[data-comic-count="7"] > .media:nth-child(7) {
+  left: 43.6%;
+  top: 68.59%;
+  width: 56.4%;
+  height: 31.41%;
+  clip-path: polygon(8.87% 0%, 100% 6.55%, 100% 100%, 0% 100%);
+}
+
+/* 8 張圖：3＋2（中央雙主格）＋3 斜切跨頁 */
+.media-list.is-comic[data-comic-count="8"] > .media:nth-child(1) {
+  left: 0%;
+  top: 0%;
+  width: 34.4%;
+  height: 32.23%;
+  clip-path: polygon(0% 0%, 100% 0%, 85.47% 100%, 0% 97.26%);
+}
+
+.media-list.is-comic[data-comic-count="8"] > .media:nth-child(2) {
+  left: 30.6%;
+  top: 0%;
+  width: 37.8%;
+  height: 33.25%;
+  clip-path: polygon(13.23% 0%, 100% 0%, 86.77% 100%, 0% 97.04%);
+}
+
+.media-list.is-comic[data-comic-count="8"] > .media:nth-child(3) {
+  left: 64.6%;
+  top: 0%;
+  width: 35.4%;
+  height: 34.35%;
+  clip-path: polygon(14.12% 0%, 100% 0%, 100% 100%, 0% 96.91%);
+}
+
+.media-list.is-comic[data-comic-count="8"] > .media:nth-child(4) {
+  left: 0%;
+  top: 32.65%;
+  width: 53.4%;
+  height: 34.7%;
+  clip-path: polygon(0% 0%, 90.64% 4.18%, 100% 93.84%, 0% 100%);
+}
+
+.media-list.is-comic[data-comic-count="8"] > .media:nth-child(5) {
+  left: 49.6%;
+  top: 34.14%;
+  width: 50.4%;
+  height: 31.03%;
+  clip-path: polygon(0% 0%, 100% 4.87%, 100% 94.15%, 9.92% 100%);
+}
+
+.media-list.is-comic[data-comic-count="8"] > .media:nth-child(6) {
+  left: 0%;
+  top: 67.35%;
+  width: 32.4%;
+  height: 32.65%;
+  clip-path: polygon(0% 3.97%, 100% 0%, 84.57% 100%, 0% 100%);
+}
+
+.media-list.is-comic[data-comic-count="8"] > .media:nth-child(7) {
+  left: 28.6%;
+  top: 65.99%;
+  width: 37.8%;
+  height: 34.01%;
+  clip-path: polygon(13.23% 3.86%, 100% 0%, 86.77% 100%, 0% 100%);
+}
+
+.media-list.is-comic[data-comic-count="8"] > .media:nth-child(8) {
+  left: 62.6%;
+  top: 64.65%;
+  width: 37.4%;
+  height: 35.35%;
+  clip-path: polygon(13.37% 3.67%, 100% 0%, 100% 100%, 0% 100%);
 }
 
 /* 9 張圖：三層非對稱斜切漫畫跨頁（左上主格 → 中央焦點大格 → 右下收尾大格，各格獨立構圖不裁丟主體） */
@@ -1354,6 +1642,13 @@ body {
     aspect-ratio: 1 / 1;
   }
 
+  .media-list.is-comic[data-comic-count="5"],
+  .media-list.is-comic[data-comic-count="6"] {
+    aspect-ratio: 1 / 1;
+  }
+
+  .media-list.is-comic[data-comic-count="7"],
+  .media-list.is-comic[data-comic-count="8"],
   .media-list.is-comic[data-comic-count="9"] {
     aspect-ratio: 5 / 6;
   }
@@ -1438,15 +1733,37 @@ body {
   pointer-events: none;
 }
 
-img.media-image {
+.media-kind-badge {
+  position: absolute;
+  left: 0.5rem;
+  bottom: 0.5rem;
+  z-index: 2;
+  padding: 0.12rem 0.44rem;
+  border-radius: 5px;
+  background: rgb(0 0 0 / 68%);
+  color: #fff;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  pointer-events: none;
+}
+
+img.media-image,
+video.media-video {
   display: block;
   aspect-ratio: auto;
-  /* 默认限制 260 × 400px，仍按图片自身比例展示。 */
+  /* 默认限制 260 × 400px，仍按媒体自身比例展示。 */
   max-width: min(100%, 260px);
   max-height: 400px;
   width: auto;
   height: auto;
   cursor: zoom-in;
+}
+
+video.media-video {
+  background: #000;
+  object-fit: cover;
 }
 
 html.viewer-open {
@@ -1488,7 +1805,8 @@ html.viewer-open {
   will-change: opacity;
 }
 
-.media-viewer img {
+.media-viewer img,
+.media-viewer video.media-viewer-video {
   position: relative;
   z-index: 1;
   display: block;
@@ -1498,7 +1816,28 @@ html.viewer-open {
   max-height: calc(100dvh - 4rem);
   object-fit: contain;
   border-radius: 6px;
-  will-change: transform, opacity;
+  will-change: transform, opacity, clip-path;
+}
+
+.media-viewer video.media-viewer-video {
+  background: #000;
+  outline: none;
+}
+
+.media-viewer img[hidden],
+.media-viewer video.media-viewer-video[hidden] {
+  display: none;
+}
+
+.media-viewer img.media-viewer-ghost {
+  position: fixed;
+  z-index: 1;
+  margin: 0;
+  max-width: none;
+  max-height: none;
+  pointer-events: none;
+  user-select: none;
+  will-change: transform, opacity, clip-path;
 }
 
 @media (dynamic-range: high) {
@@ -1618,6 +1957,167 @@ html.viewer-open {
   pointer-events: none;
 }
 
+.video-compress-dialog {
+  width: min(92vw, 460px);
+  padding: 0;
+  border: 0;
+  border-radius: 18px;
+  background: transparent;
+  color: var(--color-text-strong);
+  overflow: visible;
+}
+
+.video-compress-dialog::backdrop {
+  background: rgb(0 0 0 / 62%);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.video-compress-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+  padding: 1.25rem 1.3rem;
+  border-radius: 18px;
+  background: var(--color-bg);
+  box-shadow: 0 22px 54px rgb(0 0 0 / 32%);
+}
+
+.video-compress-head h3 {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 800;
+}
+
+.video-compress-head p {
+  margin: 0.3rem 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+
+.video-compress-info {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: 12px;
+  background: var(--color-bg-subtle);
+  font-size: 0.82rem;
+}
+
+.video-compress-info > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.video-compress-info span {
+  color: var(--color-text-muted);
+  flex: none;
+}
+
+.video-compress-info strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.video-compress-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.video-compress-preset {
+  flex: 1 1 auto;
+  padding: 0.45rem 0.7rem;
+  border: 0;
+  border-radius: 8px;
+  background: var(--color-bg-subtle);
+  color: var(--color-text-strong);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transform: skewX(-10deg);
+  transition:
+    background 150ms ease,
+    color 150ms ease;
+}
+
+.video-compress-preset.is-active {
+  background: #003d84;
+  color: #fff;
+}
+
+.video-compress-preset:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.video-compress-audio {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.82rem;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.video-compress-estimate {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--color-text-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.video-compress-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.video-compress-bar {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--color-bg-subtle);
+  overflow: hidden;
+}
+
+.video-compress-bar > span {
+  display: block;
+  width: 0%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #003d84, #0066cc);
+  transition: width 160ms linear;
+}
+
+.video-compress-progress-text {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.video-compress-status {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--like);
+  line-height: 1.4;
+}
+
+.video-compress-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.55rem;
+  margin-top: 0.15rem;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;
@@ -1693,6 +2193,34 @@ html.viewer-open {
 
 .action.is-danger:hover {
   background: color-mix(in srgb, var(--like) 12%, transparent);
+}
+
+.action-count {
+  font-variant-numeric: tabular-nums;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  min-height: 1.15em;
+}
+
+.action-count.is-rolling,
+.count-roll-host.is-rolling {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  overflow: visible;
+}
+
+.count-roll-out,
+.count-roll-in {
+  grid-area: 1 / 1;
+  display: inline-block;
+  white-space: nowrap;
+  will-change: transform, filter, opacity;
+}
+
+.count-roll-out {
+  pointer-events: none;
 }
 
 .action-count.is-flash {

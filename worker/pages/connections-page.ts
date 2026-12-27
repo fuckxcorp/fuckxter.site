@@ -39,7 +39,7 @@ export async function withConnectionsPageHtml(
     return new HTMLRewriter()
       .on("title", {
         element(element) {
-          element.setInnerContent(`${title} · @${handle} | FuckXter`);
+          element.setInnerContent(`${title} · @${handle} | FXTeR`);
         },
       })
       .on('[data-role="connections-title"]', {

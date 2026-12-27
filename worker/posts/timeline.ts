@@ -6,6 +6,7 @@ import type {
 } from "../../shared/contracts";
 import { decodeCursor, encodeCursor } from "../shared/cursor";
 import type { Env, PostRow } from "../shared/platform";
+import { likePattern, normalizeSearch } from "../shared/search";
 import { usernameKey } from "../accounts/usernames";
 import {
   allPosts,
@@ -135,12 +136,30 @@ export async function getTimeline(
   };
 }
 
+export interface UserPostFilter {
+  query?: string | null;
+  before?: string | null;
+}
+
+function normalizeBeforeIso(value: string | null | undefined): string | null {
+  const raw = value?.trim();
+  if (!raw) return null;
+  // 支持 YYYY-MM-DD（按当天 UTC 结束）或完整 ISO 时间戳（客户端按本地时区算好当天结束）
+  const normalized = /^\d{4}-\d{2}-\d{2}$/.test(raw)
+    ? `${raw}T23:59:59.999Z`
+    : raw;
+  const parsed = Date.parse(normalized);
+  if (Number.isNaN(parsed)) return null;
+  return new Date(parsed).toISOString();
+}
+
 export async function getPostsByUserPage(
   env: Env,
   viewerId: string | null,
   handle: string,
   cursorValue: string | null = null,
   limitValue: string | null = null,
+  postFilter: UserPostFilter = {},
 ): Promise<UserPostPage> {
   const filter = viewerFilter(viewerId);
   const limit = Math.min(Math.max(Number(limitValue ?? 12) || 12, 1), 30);
@@ -149,18 +168,40 @@ export async function getPostsByUserPage(
     usernameKey(handle),
     ...filter.params,
   ];
+  const extraConditions: string[] = [];
+
+  const query = postFilter.query ? normalizeSearch(postFilter.query) : "";
+  if (query) {
+    const pattern = likePattern(query);
+    extraConditions.push(
+      `(p.text LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM posts sp WHERE sp.id = p.source_post_id AND sp.deleted_at IS NULL AND sp.text LIKE ? ESCAPE '\\'))`,
+    );
+    params.push(pattern, pattern);
+  }
+
+  const beforeIso = normalizeBeforeIso(postFilter.before);
+  if (beforeIso) {
+    extraConditions.push("p.created_at <= ?");
+    params.push(beforeIso);
+  }
+
   const cursor = cursorValue ? decodeCursor(cursorValue, 2, 2) : null;
-  const pageCondition = cursor
-    ? "AND (p.created_at < ? OR (p.created_at = ? AND p.id < ?))"
-    : "";
-  if (cursor) params.push(cursor[0], cursor[0], cursor[1]);
+  if (cursor) {
+    extraConditions.push(
+      "(p.created_at < ? OR (p.created_at = ? AND p.id < ?))",
+    );
+    params.push(cursor[0], cursor[0], cursor[1]);
+  }
   params.push(limit + 1);
+  const extraSql = extraConditions.length
+    ? `AND ${extraConditions.join(" AND ")}`
+    : "";
   const rows = await allPosts<PostRow>(
     env.DB.prepare(
       `${postSelect(viewerId)}
        WHERE u.handle_key = ? AND p.deleted_at IS NULL
          AND ${filter.condition}
-         ${pageCondition}
+         ${extraSql}
        ORDER BY p.created_at DESC, p.id DESC
        LIMIT ?`,
     ).bind(...params),

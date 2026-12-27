@@ -7,6 +7,8 @@ import {
   getAvatar,
   getHeader,
   getMediaAccess,
+  isVideoContentType,
+  parseByteRange,
   presignMediaUpload,
   readMedia,
   uploadMedia,
@@ -24,6 +26,7 @@ interface Image {
   contentType: string;
   size: number;
   etag: string;
+  range?: { start: number; end: number; total: number };
 }
 
 function imageHeaders(
@@ -96,13 +99,21 @@ async function imageResponse(
   const headers = imageHeaders(request, env, image.etag, cache);
   headers.set("Content-Type", image.contentType);
   headers.set("Content-Length", String(image.size));
+  headers.set("Accept-Ranges", "bytes");
   headers.set("Content-Disposition", "inline");
   headers.set("Content-Security-Policy", "default-src 'none'; sandbox");
+  const status = image.range ? 206 : 200;
+  if (image.range) {
+    headers.set(
+      "Content-Range",
+      `bytes ${image.range.start}-${image.range.end}/${image.range.total}`,
+    );
+  }
   if (request.method === "HEAD") {
     if (!(image.body instanceof ArrayBuffer)) await image.body.cancel();
-    return new Response(null, { status: 200, headers });
+    return new Response(null, { status, headers });
   }
-  return new Response(image.body, { status: 200, headers });
+  return new Response(image.body, { status, headers });
 }
 
 const UPLOAD_FIELDS = ["storageConfigId", "fileName", "contentType"] as const;
@@ -167,7 +178,7 @@ export const mediaRoutes: RouteHandler = async ({
       );
     }
 
-    if (parts.length === 3 && method === "GET") {
+    if (parts.length === 3 && (method === "GET" || method === "HEAD")) {
       const viewer = await getOptionalUser(request, env);
       const width = displayWidth(url);
       const preview =
@@ -178,14 +189,34 @@ export const mediaRoutes: RouteHandler = async ({
         viewer?.id ?? null,
       );
       const cache: ImageCache = isPublic ? "public" : "private";
-      const expected = expectedMediaEtag(env, row, width, preview);
-      if (expected && etagMatches(request, expected)) {
+      const rangeHeader = request.headers.get("Range");
+      const isVideo = isVideoContentType(row.content_type);
+      const effectiveWidth = isVideo ? null : width;
+      const effectivePreview = isVideo ? false : preview;
+      const expected = expectedMediaEtag(
+        env,
+        row,
+        effectiveWidth,
+        effectivePreview,
+      );
+      if (!rangeHeader && expected && etagMatches(request, expected)) {
         return notModified(request, env, expected, cache);
+      }
+      let byteRange: { start: number; end: number } | undefined;
+      if (rangeHeader && effectiveWidth === null && !effectivePreview) {
+        const parsed = parseByteRange(rangeHeader, Number(row.byte_size));
+        if (parsed === "invalid") {
+          const headers = imageHeaders(request, env, row.sha256, cache);
+          headers.set("Accept-Ranges", "bytes");
+          headers.set("Content-Range", `bytes */${Number(row.byte_size)}`);
+          return new Response(null, { status: 416, headers });
+        }
+        if (parsed) byteRange = parsed;
       }
       const media = await displayImage(
         env,
-        await readMedia(env, row, preview),
-        width,
+        await readMedia(env, row, effectivePreview, byteRange),
+        effectiveWidth,
       );
       return imageResponse(request, env, media, cache);
     }

@@ -10,6 +10,7 @@ import {
   toggleSave,
 } from "../accounts/api";
 import { loadAuthorPosts, loadUserProfile } from "../feed/post-request";
+import { emitLocalPostStats, subscribePostStats } from "../feed/live-stats";
 import {
   getAccount,
   hydrateSession,
@@ -17,11 +18,12 @@ import {
 } from "../accounts/auth";
 import {
   avatarGradient,
-  fmtCount,
+  observeInlineVideos,
   renderPost,
   setFollowButtonState,
   showToast,
   statusRow,
+  updateActionCount,
 } from "../ui/dom";
 import { ApiError, apiEndpoint } from "../core/http";
 import { onPageReady } from "../core/page";
@@ -156,12 +158,29 @@ const postList: {
   onChange: () => {},
 };
 
+function dateInputToEndIso(value: string): string | undefined {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value.trim());
+  if (!match) return undefined;
+  const endOfLocalDay = new Date(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3]),
+    23,
+    59,
+    59,
+    999,
+  );
+  if (Number.isNaN(endOfLocalDay.getTime())) return undefined;
+  return endOfLocalDay.toISOString();
+}
+
 function bindPostList(
   root: HTMLElement,
   posts: Post[],
   onChange: () => void,
   reload?: () => Promise<void>,
   append = false,
+  emptyMessage = "还没有发过帖子。",
 ) {
   const nodes = posts.map((post) => {
     const article = renderPost(post, false);
@@ -177,12 +196,7 @@ function bindPostList(
   } else {
     postList.posts = posts;
     root.replaceChildren(
-      ...(posts.length === 0
-        ? [
-            root.querySelector<HTMLElement>("[data-role=user-post-empty]") ??
-              statusRow("还没有发过帖子。"),
-          ]
-        : nodes),
+      ...(posts.length === 0 ? [statusRow(emptyMessage)] : nodes),
     );
   }
   postList.onChange = onChange;
@@ -312,21 +326,35 @@ function bindPostList(
       }
       const cls = action === "like" ? "is-liked" : "is-reposted";
       const willActive = !btn.classList.contains(cls);
+      const prevCount = Number(btn.dataset.count ?? "0");
       btn.classList.toggle(cls, willActive);
+      updateActionCount(
+        btn,
+        Math.max(0, prevCount + (willActive ? 1 : -1)),
+        true,
+      );
       try {
         let count: number;
         if (action === "like") {
           ({ likes: count } = await toggleLike(post.id, willActive));
+          post.stats.likes = count;
         } else {
           ({ reposts: count } = await toggleRepost(post.id, willActive));
+          post.stats.reposts = count;
         }
-        btn.querySelector<HTMLElement>(".action-count")!.textContent =
-          count > 0 ? fmtCount(count) : "";
+        updateActionCount(btn, count, true);
         btn.classList.toggle(cls, willActive);
+        emitLocalPostStats({
+          postId: post.id,
+          likes: post.stats.likes,
+          replies: post.stats.replies,
+          reposts: post.stats.reposts,
+        });
         postList.onChange();
         if (action === "repost") await postList.reload?.();
       } catch {
         btn.classList.toggle(cls, !willActive);
+        updateActionCount(btn, prevCount, true);
       }
       return;
     }
@@ -419,9 +447,44 @@ const mount = async () => {
     if (entries.some((entry) => entry.isIntersecting)) void loadMore();
   });
   postObserver.observe(more);
+  observeInlineVideos(postsRoot);
+  const unsubscribeUserStats = subscribePostStats(
+    (update) => {
+      for (const item of postList.posts) {
+        if (item.id === update.postId) {
+          item.stats.likes = update.likes;
+          item.stats.replies = update.replies;
+          item.stats.reposts = update.reposts;
+        }
+      }
+      for (const node of postsRoot.querySelectorAll<HTMLElement>(
+        `.post[data-post-id="${CSS.escape(update.postId)}"]`,
+      )) {
+        updateActionCount(
+          node.querySelector<HTMLElement>('[data-action="reply"]'),
+          update.replies,
+          true,
+        );
+        updateActionCount(
+          node.querySelector<HTMLElement>('[data-action="repost"]'),
+          update.reposts,
+          true,
+        );
+        updateActionCount(
+          node.querySelector<HTMLElement>('[data-action="like"]'),
+          update.likes,
+          true,
+        );
+      }
+    },
+    () => postList.posts.map((p) => p.id).slice(0, 50),
+  );
   document.addEventListener(
     "astro:before-swap",
-    () => postObserver.disconnect(),
+    () => {
+      postObserver.disconnect();
+      unsubscribeUserStats();
+    },
     { once: true },
   );
   const bannerHost = container.querySelector<HTMLElement>(
@@ -531,7 +594,7 @@ const mount = async () => {
         .then((profile) => {
           currentProfile = profile;
           const isOwn = getAccount()?.profile.handle === profile.handle;
-          document.title = `@${handle} | FuckXter`;
+          document.title = `@${handle} | FXTeR`;
           userStatus.hidden = true;
           card.hidden = false;
           fillUserProfile(card, profile, isOwn);
@@ -559,22 +622,123 @@ const mount = async () => {
             error instanceof Error ? error.message : "用户加载失败。";
         });
 
-      let initialPage = bootstrapMatches
-        ? {
-            posts: bootstrap!.posts,
-            nextCursor: bootstrap!.nextCursor,
-          }
-        : null;
+      const searchForm = container.querySelector<HTMLFormElement>(
+        "[data-role=user-search-form]",
+      );
+      const searchInput = container.querySelector<HTMLInputElement>(
+        "[data-role=user-post-search]",
+      );
+      const searchClear = container.querySelector<HTMLButtonElement>(
+        "[data-role=user-search-clear]",
+      );
+      const dateInput = container.querySelector<HTMLInputElement>(
+        "[data-role=user-post-date]",
+      );
+      const filterBar = container.querySelector<HTMLElement>(
+        "[data-role=user-filter-bar]",
+      );
+      const filterSummary = container.querySelector<HTMLElement>(
+        "[data-role=user-filter-summary]",
+      );
+      const filterReset = container.querySelector<HTMLButtonElement>(
+        "[data-role=user-filter-reset]",
+      );
+
+      const todayLocal = () => {
+        const now = new Date();
+        const y = now.getFullYear();
+        const m = String(now.getMonth() + 1).padStart(2, "0");
+        const d = String(now.getDate()).padStart(2, "0");
+        return `${y}-${m}-${d}`;
+      };
+      if (dateInput) dateInput.max = todayLocal();
+
+      const params = new URLSearchParams(location.search);
+      let activeQuery = params.get("q")?.trim() ?? "";
+      let activeDate = /^\d{4}-\d{2}-\d{2}$/.test(params.get("date") ?? "")
+        ? params.get("date")!
+        : "";
+      if (searchInput) searchInput.value = activeQuery;
+      if (dateInput) dateInput.value = activeDate;
+
+      const syncFilterUrl = () => {
+        const nextUrl = new URL(location.href);
+        if (activeQuery) nextUrl.searchParams.set("q", activeQuery);
+        else nextUrl.searchParams.delete("q");
+        if (activeDate) nextUrl.searchParams.set("date", activeDate);
+        else nextUrl.searchParams.delete("date");
+        history.replaceState(
+          history.state,
+          "",
+          `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`,
+        );
+      };
+
+      const syncFilterUi = (count?: number) => {
+        if (searchClear) searchClear.hidden = !searchInput?.value;
+        const hasFilter = Boolean(activeQuery || activeDate);
+        if (filterBar) filterBar.hidden = !hasFilter;
+        if (!hasFilter || !filterSummary) return;
+        const parts: string[] = [];
+        if (activeQuery) parts.push(t(`搜索「${activeQuery}」`));
+        if (activeDate) parts.push(t(`${activeDate} 及更早`));
+        if (typeof count === "number") {
+          parts.push(t(`当前显示 ${count} 条`));
+        }
+        filterSummary.textContent = parts.join(" · ");
+      };
+
+      let initialPage =
+        bootstrapMatches && !activeQuery && !activeDate
+          ? {
+              posts: bootstrap!.posts,
+              nextCursor: bootstrap!.nextCursor,
+            }
+          : null;
       let cursor: string | null = null;
       let loadingPosts = false;
+      let requestSeq = 0;
+
+      const currentFilterOptions = () => {
+        const q = activeQuery || undefined;
+        const before = activeDate ? dateInputToEndIso(activeDate) : undefined;
+        return q || before ? { q, before } : undefined;
+      };
+
+      const emptyLabel = () => {
+        if (activeQuery && activeDate)
+          return "该日期及之前没有找到匹配的帖子。";
+        if (activeQuery) return "没有找到包含该关键词的帖子。";
+        if (activeDate) return "该日期及之前没有帖子。";
+        return "还没有发过帖子。";
+      };
+
       reloadPosts = async (): Promise<void> => {
+        const seq = ++requestSeq;
+        const options = currentFilterOptions();
+        syncFilterUi();
         try {
-          const page = initialPage ?? (await loadAuthorPosts(handle));
+          const page =
+            initialPage && !options
+              ? initialPage
+              : options
+                ? await getUserPostPage(handle, null, options)
+                : await loadAuthorPosts(handle);
           initialPage = null;
+          if (seq !== requestSeq) return;
           cursor = page.nextCursor;
-          bindPostList(postsRoot, page.posts, () => {}, reloadPosts);
+          bindPostList(
+            postsRoot,
+            page.posts,
+            () => {},
+            reloadPosts,
+            false,
+            emptyLabel(),
+          );
           more.hidden = !cursor;
+          syncFilterUi(page.posts.length);
         } catch (error: unknown) {
+          if (seq !== requestSeq) return;
           postsRoot.replaceChildren(
             statusRow(
               error instanceof Error ? error.message : "帖子加载失败。",
@@ -584,14 +748,21 @@ const mount = async () => {
       };
       loadMore = async (): Promise<void> => {
         if (!cursor || loadingPosts) return;
+        const seq = requestSeq;
         loadingPosts = true;
         more.disabled = true;
         more.textContent = t("加载中…");
         try {
-          const page = await getUserPostPage(handle, cursor);
+          const page = await getUserPostPage(
+            handle,
+            cursor,
+            currentFilterOptions(),
+          );
+          if (seq !== requestSeq) return;
           cursor = page.nextCursor;
           bindPostList(postsRoot, page.posts, () => {}, reloadPosts, true);
           more.hidden = !cursor;
+          syncFilterUi(postList.posts.length);
         } catch {
           more.hidden = false;
           showToast("加载更多帖子失败");
@@ -601,6 +772,50 @@ const mount = async () => {
           more.textContent = t("加载更多");
         }
       };
+
+      let searchTimer = 0;
+      const applyFilter = (scrollToList = false) => {
+        window.clearTimeout(searchTimer);
+        activeQuery = searchInput?.value.trim() ?? "";
+        activeDate = dateInput?.value ?? "";
+        syncFilterUrl();
+        void reloadPosts();
+        if (scrollToList) {
+          postsRoot.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      };
+
+      searchForm?.addEventListener("submit", (event) => {
+        event.preventDefault();
+        applyFilter(true);
+      });
+      searchInput?.addEventListener("input", () => {
+        if (searchClear) searchClear.hidden = !searchInput.value;
+        window.clearTimeout(searchTimer);
+        searchTimer = window.setTimeout(() => applyFilter(false), 260);
+      });
+      searchClear?.addEventListener("click", () => {
+        if (searchInput) {
+          searchInput.value = "";
+          searchInput.focus();
+        }
+        applyFilter(false);
+      });
+      dateInput?.addEventListener("change", () => {
+        applyFilter(true);
+      });
+      filterReset?.addEventListener("click", () => {
+        if (searchInput) searchInput.value = "";
+        if (dateInput) dateInput.value = "";
+        applyFilter(false);
+      });
+      document.addEventListener(
+        "astro:before-swap",
+        () => window.clearTimeout(searchTimer),
+        { once: true },
+      );
+
+      syncFilterUi();
       void reloadPosts();
     })
     .catch((error: unknown) => {

@@ -1,7 +1,7 @@
 export const MAX_POST_CHARS = 1000;
 export const MAX_COMMENT_CHARS = 1000;
 export const MAX_DM_CHARS = 1000;
-export const MAX_POST_MEDIA = 10;
+export const MAX_POST_MEDIA = 9;
 
 export type RichTextToken =
   | { kind: "text"; value: string }

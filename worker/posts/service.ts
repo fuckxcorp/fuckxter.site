@@ -522,3 +522,84 @@ export async function setSaved(
   }
   return getSavedPosts(env, userId);
 }
+
+export async function getPostsStats(
+  env: Env,
+  viewerId: string | null,
+  ids: string[],
+): Promise<
+  Record<
+    string,
+    { likes: number; replies: number; reposts: number; views: number }
+  >
+> {
+  const unique = [...new Set(ids.filter((id) => Boolean(id)))].slice(0, 50);
+  if (!unique.length) return {};
+  const filter = viewerFilter(viewerId);
+  const placeholders = unique.map(() => "?").join(", ");
+  const result = await env.DB.prepare(
+    `SELECT p.id, p.like_count, p.reply_count, p.repost_count, p.view_count
+     FROM posts p
+     WHERE p.deleted_at IS NULL
+       AND p.id IN (${placeholders})
+       AND ${filter.condition}`,
+  )
+    .bind(...unique, ...filter.params)
+    .all<{
+      id: string;
+      like_count: number;
+      reply_count: number;
+      repost_count: number;
+      view_count: number;
+    }>();
+  const stats: Record<
+    string,
+    { likes: number; replies: number; reposts: number; views: number }
+  > = {};
+  for (const row of result.results ?? []) {
+    stats[row.id] = {
+      likes: Number(row.like_count ?? 0),
+      replies: Number(row.reply_count ?? 0),
+      reposts: Number(row.repost_count ?? 0),
+      views: Number(row.view_count ?? 0),
+    };
+  }
+  return stats;
+}
+
+export async function publishPostStats(
+  env: Env,
+  postId: string,
+): Promise<void> {
+  if (!env.DM_HUB) return;
+  try {
+    const row = await env.DB.prepare(
+      `SELECT id, visibility, like_count, reply_count, repost_count, view_count
+       FROM posts
+       WHERE id = ? AND deleted_at IS NULL`,
+    )
+      .bind(postId)
+      .first<{
+        id: string;
+        visibility: string;
+        like_count: number;
+        reply_count: number;
+        repost_count: number;
+        view_count: number;
+      }>();
+    if (!row || row.visibility !== "public") return;
+    const hub = env.DM_HUB.get(env.DM_HUB.idFromName("post-stats"));
+    await hub.fetch("https://dm-hub/publish", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: "post_stats",
+        postId: row.id,
+        likes: Number(row.like_count ?? 0),
+        replies: Number(row.reply_count ?? 0),
+        reposts: Number(row.repost_count ?? 0),
+        views: Number(row.view_count ?? 0),
+      }),
+    });
+  } catch {}
+}

@@ -584,11 +584,21 @@ html.menu-open .account-btn {
   transform: rotate(180deg) translateX(2px);
 }
 
-/* 斜切分隔線 */
+/* 斜切分隔線：將斜線繪在 ::before，避免滑入動畫改寫 row.style.transform 時暫時變水平 */
 .account-menu .menu-sep {
+  position: relative;
+  height: 2px;
   margin: 14px max(20px, env(safe-area-inset-right)) 12px
     var(--row-slant-pad, 64px);
-  border-top: 2px solid rgb(255 255 255 / 16%);
+  border: 0;
+  overflow: visible;
+}
+
+.account-menu .menu-sep::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgb(255 255 255 / 16%);
   transform: rotate(-3.5deg);
   transform-origin: left center;
 }

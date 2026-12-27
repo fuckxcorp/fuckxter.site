@@ -55,7 +55,7 @@ describe("routing", () => {
     Object.assign(t.env, {
       ASSETS: {
         fetch: async () =>
-          new Response("<html><body>FuckXter</body></html>", {
+          new Response("<html><body>FXTeR</body></html>", {
             headers: { "Content-Type": "text/html" },
           }),
       },

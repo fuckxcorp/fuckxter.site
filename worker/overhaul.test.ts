@@ -267,15 +267,14 @@ describe("compile-time i18n HTML translator", () => {
   test("translates static copy and attributes without touching scripts or data-no-translate", () => {
     const compiled = compileCatalog({
       登录: "Sign in",
-      "搜索 FuckXter": "Search FuckXter",
-      "FuckXter 是一个开放、轻量的社交平台。":
-        "FuckXter is an open social app.",
+      "搜索 FXTeR": "Search FXTeR",
+      "FXTeR 是一个开放、轻量的社交平台。": "FXTeR is an open social app.",
     });
     const html = [
       '<html lang="en"><head>',
-      '<meta name="description" content="FuckXter 是一个开放、轻量的社交平台。">',
+      '<meta name="description" content="FXTeR 是一个开放、轻量的社交平台。">',
       "</head><body>",
-      '<input placeholder="搜索 FuckXter" aria-label="搜索 FuckXter">',
+      '<input placeholder="搜索 FXTeR" aria-label="搜索 FXTeR">',
       "<button>登录</button>",
       '<span data-language-label="简中">简中</span>',
       "<span data-no-translate>登录</span>",
@@ -283,9 +282,9 @@ describe("compile-time i18n HTML translator", () => {
       "</body></html>",
     ].join("");
     const out = translateHtmlDocument(html, compiled);
-    assert.match(out, /content="FuckXter is an open social app\."/);
-    assert.match(out, /placeholder="Search FuckXter"/);
-    assert.match(out, /aria-label="Search FuckXter"/);
+    assert.match(out, /content="FXTeR is an open social app\."/);
+    assert.match(out, /placeholder="Search FXTeR"/);
+    assert.match(out, /aria-label="Search FXTeR"/);
     assert.match(out, /<button>Sign in<\/button>/);
     assert.match(out, /<span data-language-label="简中">简中<\/span>/);
     assert.match(out, /<span data-no-translate>登录<\/span>/);

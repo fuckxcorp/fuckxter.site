@@ -1,4 +1,5 @@
 import type { Post, PostMedia, PostVisibility } from "../../shared/contracts";
+import { MAX_POST_MEDIA } from "../../shared/rich-text";
 import type { Env, PostRow } from "../shared/platform";
 import { buildAvatarUrl } from "../accounts/avatar";
 
@@ -119,7 +120,7 @@ export function parseMedia(value: string | null): PostMedia[] | undefined {
         typeof item.byteSize === "number",
     );
     return valid.length
-      ? valid.slice(0, 10).map((item) => ({
+      ? valid.slice(0, MAX_POST_MEDIA).map((item) => ({
           ...item,
           url: `/media/${encodeURIComponent(item.id)}?v=081`,
         }))

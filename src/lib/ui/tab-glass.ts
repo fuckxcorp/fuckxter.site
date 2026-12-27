@@ -20,11 +20,15 @@ export function mountGlassTabs(nav: HTMLElement): void {
   let frame = 0;
   let suppressUntil = 0;
   let first = true;
+  let lastWidth = -1;
   const active = () =>
     buttons.find((button) => button.classList.contains("is-active")) ??
     buttons[0];
   const place = (left: number, width: number) => {
-    surface.style.width = `${width}px`;
+    if (Math.abs(width - lastWidth) > 0.5) {
+      surface.style.width = `${width}px`;
+      lastWidth = width;
+    }
     surface.style.transform = `translate3d(${left}px, 8px, 0) skewX(-14deg)`;
   };
   const select = (button: HTMLButtonElement) => {

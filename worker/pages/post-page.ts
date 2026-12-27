@@ -23,9 +23,16 @@ function absolute(origin: string, value: string | null | undefined) {
   return value.startsWith("/") ? `${origin}${value}` : value;
 }
 
-function mediaUrls(origin: string, value: string, hdr?: boolean) {
+function mediaUrls(
+  origin: string,
+  value: string,
+  hdr?: boolean,
+  contentType?: string,
+) {
   const full = absolute(origin, value) ?? value;
-  if (hdr || !value.startsWith("/media/")) return { full, preview: full };
+  if (hdr || contentType === "image/gif" || !value.startsWith("/media/")) {
+    return { full, preview: full };
+  }
   const preview = new URL(full);
   preview.searchParams.set("preview", "640");
   return { full, preview: preview.toString() };
@@ -52,11 +59,18 @@ function renderOriginPost(post: Post, origin: string, locale: string): string {
   const initial = [...post.author.name.trim()][0]?.toLocaleUpperCase() ?? "?";
   const handle = escapeHtml(post.author.handle);
 
+  const comicCount = (count: number) =>
+    count >= 3 && count <= 9 ? String(count) : "many";
   const media = post.media?.length
-    ? `<div class="media-list is-detail${post.media.length > 3 ? " is-scrollable" : ""}">${post.media
+    ? `<div class="media-list is-detail${post.media.length > 2 ? ` is-comic" data-comic-count="${comicCount(post.media.length)}` : ""}">${post.media
         .map((item, index) => {
-          const urls = mediaUrls(origin, item.url, item.hdr);
-          return `<div class="media${item.hdr ? " is-hdr" : ""}"><img class="media-image" src="${escapeHtml(urls.preview)}"${urls.preview === urls.full ? "" : ` data-full-src="${escapeHtml(urls.full)}"`} alt="${escapeHtml(item.alt)}" loading="eager" decoding="async"${index === 0 ? ' fetchpriority="high"' : ""} referrerpolicy="no-referrer">${item.hdr ? '<span class="media-hdr-badge">HDR</span>' : ""}</div>`;
+          if (item.contentType.startsWith("video/")) {
+            const full = absolute(origin, item.url) ?? item.url;
+            return `<div class="media is-video"><video class="media-video" src="${escapeHtml(full)}" data-full-src="${escapeHtml(full)}" data-content-type="${escapeHtml(item.contentType)}" aria-label="${escapeHtml(item.alt)}" muted loop playsinline preload="metadata" disablepictureinpicture></video><span class="media-kind-badge">VIDEO</span></div>`;
+          }
+          const urls = mediaUrls(origin, item.url, item.hdr, item.contentType);
+          const isGif = item.contentType === "image/gif";
+          return `<div class="media${item.hdr ? " is-hdr" : ""}"><img class="media-image" src="${escapeHtml(urls.preview)}"${urls.preview === urls.full ? "" : ` data-full-src="${escapeHtml(urls.full)}"`} alt="${escapeHtml(item.alt)}" loading="eager" decoding="async"${index === 0 ? ' fetchpriority="high"' : ""} referrerpolicy="no-referrer">${isGif ? '<span class="media-kind-badge">GIF</span>' : ""}${item.hdr ? '<span class="media-hdr-badge">HDR</span>' : ""}</div>`;
         })
         .join("")}</div>`
     : "";
@@ -159,17 +173,20 @@ export async function withPostPageHtml(
     const title = `${post.author.name}：${excerpt(post.text, TITLE_EXCERPT) || "查看这条帖子"}`;
     const description =
       excerpt(post.text, DESCRIPTION_EXCERPT) || "查看这条帖子";
+    const firstImage = post.media?.find(
+      (item) => !item.contentType.startsWith("video/"),
+    );
     const image =
-      absolute(mediaOrigin, post.media?.[0]?.url) ??
+      absolute(mediaOrigin, firstImage?.url) ??
       absolute(mediaOrigin, post.author.avatarUrl) ??
       `${origin}${FALLBACK_IMAGE}`;
     const canonical = `${origin}${url.pathname}`;
-    const card = post.media?.length ? "summary_large_image" : "summary";
+    const card = firstImage ? "summary_large_image" : "summary";
 
     const tags = [
-      ...(post.media?.[0]
+      ...(firstImage
         ? [
-            `<link rel="preload" as="image" href="${escapeHtml(mediaUrls(mediaOrigin, post.media[0].url, post.media[0].hdr).preview)}" fetchpriority="high" referrerpolicy="no-referrer">`,
+            `<link rel="preload" as="image" href="${escapeHtml(mediaUrls(mediaOrigin, firstImage.url, firstImage.hdr).preview)}" fetchpriority="high" referrerpolicy="no-referrer">`,
           ]
         : []),
       `<meta property="og:type" content="article">`,

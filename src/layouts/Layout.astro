@@ -17,8 +17,8 @@ interface Props {
 
 const rawLocale = Astro.params.locale;
 const locale: Language = isLanguage(rawLocale) ? rawLocale : DEFAULT_LANGUAGE;
-const { title = "FuckXter" } = Astro.props;
-const documentTitle = title === "FuckXter" ? title : `${title} | FuckXter`;
+const { title = "FXTeR" } = Astro.props;
+const documentTitle = title === "FXTeR" ? title : `${title} | FXTeR`;
 let apiOrigin: string | null = null;
 try {
   apiOrigin = new URL(API_URL).origin;
@@ -32,9 +32,9 @@ try {
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
-    <meta name="description" content="FuckXter 是一个开放、轻量的社交平台。" />
+    <meta name="description" content="FXTeR 是一个开放、轻量的社交平台。" />
     <meta name="theme-color" content="#ffffff" />
-    <meta property="og:site_name" content="FuckXter" />
+    <meta property="og:site_name" content="FXTeR" />
     <link rel="icon" type="image/avif" href="/fuckxter_logo.avif?v=rounded" />
     <meta name="generator" content={Astro.generator} />
     <title>{documentTitle}</title>
@@ -94,6 +94,13 @@ try {
         </svg>
       </button>
       <img alt="" />
+      <video
+        class="media-viewer-video"
+        data-viewer-video
+        controls
+        playsinline
+        hidden
+      ></video>
       <button
         type="button"
         class="media-viewer-nav is-next"

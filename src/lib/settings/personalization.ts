@@ -5,8 +5,8 @@ export function mountPersonalizationSettings(root: HTMLElement): void {
   const theme = root.querySelector<HTMLSelectElement>(
     "[data-role=theme-setting]",
   )!;
-  const columns = localStorage.getItem("fk_columns") ?? "auto";
-  layout.value = ["auto", "1", "2", "3"].includes(columns) ? columns : "auto";
+  const columns = localStorage.getItem("fk_columns") ?? "1";
+  layout.value = ["auto", "1", "2", "3"].includes(columns) ? columns : "1";
   theme.value = localStorage.getItem("theme") ?? "auto";
   layout.addEventListener("change", () =>
     localStorage.setItem("fk_columns", layout.value),
