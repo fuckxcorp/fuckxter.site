@@ -576,6 +576,7 @@
 .feed-columns {
   display: flex;
   align-items: flex-start;
+  overflow-anchor: none;
 }
 
 .feed-col {
@@ -1086,6 +1087,7 @@
 .post-placeholder {
   flex: none;
   width: 100%;
+  overflow-anchor: none;
 }
 
 .composer-attach.is-active {

@@ -795,15 +795,38 @@ export function mountFeed(container: HTMLElement): FeedControls {
     { rootMargin: "0px 0px -10% 0px", threshold: 0.45 },
   );
 
-  const cardHeights = new WeakMap<HTMLElement, number>();
+  const VIRTUAL_THRESHOLD = 120;
+  const RESTORE_MARGIN = 2200;
+  const EVICT_MARGIN = 4400;
+
+  const cardHeightsById = new Map<string, number>();
+  let trimTimer = 0;
+
+  const scheduleTrimCards = () => {
+    if (disposed || orderedPosts.length <= VIRTUAL_THRESHOLD) return;
+    window.clearTimeout(trimTimer);
+    trimTimer = window.setTimeout(() => {
+      trimTimer = 0;
+      trimCards();
+    }, 350);
+  };
+
   const sizeObserver = new ResizeObserver((entries) => {
-    for (const entry of entries)
-      cardHeights.set(
-        entry.target as HTMLElement,
+    for (const entry of entries) {
+      const target = entry.target as HTMLElement;
+      if (target.classList.contains("post-placeholder")) continue;
+      const id = target.dataset.postId;
+      if (!id) continue;
+      const measured =
         entry.borderBoxSize[0]?.blockSize ??
-          entry.target.getBoundingClientRect().height,
-      );
+        target.getBoundingClientRect().height;
+      if (!Number.isFinite(measured) || measured <= 0) continue;
+      const locked = Number.parseFloat(target.style.minHeight) || 0;
+      if (locked > 0 && measured < locked) continue;
+      cardHeightsById.set(id, measured);
+    }
   });
+
   const evictCard = (node: HTMLElement, height: number): void => {
     if (
       node.classList.contains("post-placeholder") ||
@@ -813,62 +836,132 @@ export function mountFeed(container: HTMLElement): FeedControls {
       return;
     const index = orderedPosts.indexOf(node);
     if (index < 0) return;
+    const id = node.dataset.postId ?? "";
+    const stableHeight = Math.max(
+      height,
+      id ? (cardHeightsById.get(id) ?? 0) : 0,
+    );
+    if (stableHeight <= 0) return;
+    if (id) cardHeightsById.set(id, stableHeight);
     const slot = el("div", "post-placeholder");
-    slot.dataset.postId = node.dataset.postId;
-    slot.style.height = `${height}px`;
+    slot.dataset.postId = id;
+    slot.style.height = `${stableHeight}px`;
     slot.setAttribute("aria-hidden", "true");
     viewObserver.unobserve(node);
     sizeObserver.unobserve(node);
-    virtualObserver.unobserve(node);
+    restoreObserver.unobserve(node);
     disposePostMedia(node);
     orderedPosts[index] = slot;
     node.replaceWith(slot);
-    virtualObserver.observe(slot);
+    restoreObserver.observe(slot);
   };
-  const virtualObserver = new IntersectionObserver(
+
+  const restoreCard = (slot: HTMLElement): void => {
+    if (!slot.classList.contains("post-placeholder")) return;
+    const id = slot.dataset.postId ?? "";
+    const post = id ? postsById.get(id) : undefined;
+    const index = orderedPosts.indexOf(slot);
+    if (!post || index < 0) return;
+
+    const slotRect = slot.getBoundingClientRect();
+    const oldHeight =
+      Number.parseFloat(slot.style.height) ||
+      cardHeightsById.get(id) ||
+      slotRect.height;
+    const wasAboveViewport = slotRect.bottom < 0;
+
+    const card = renderPost(post, true, true);
+    if (oldHeight > 0) {
+      // 鎖定還原卡片的最小高度，避免圖片尚未解碼前高度塌縮把上方頁面拉短，導致回捲鬼畜
+      card.style.minHeight = `${oldHeight}px`;
+    }
+
+    restoreObserver.unobserve(slot);
+    orderedPosts[index] = card;
+    slot.replaceWith(card);
+
+    if (wasAboveViewport && oldHeight > 0) {
+      const actualHeight = card.getBoundingClientRect().height;
+      const delta = actualHeight - oldHeight;
+      if (Math.abs(delta) > 0.5) {
+        window.scrollBy(0, delta);
+      }
+    }
+
+    // 圖片載入完成後，僅在卡片未位於視口上方時釋放 minHeight，確保零捲動跳動
+    const releaseMinHeight = () => {
+      if (!card.isConnected || !card.style.minHeight) return;
+      if (card.getBoundingClientRect().top >= 0) {
+        card.style.removeProperty("min-height");
+      }
+    };
+    const imgs = [...card.querySelectorAll<HTMLImageElement>("img")];
+    if (imgs.length === 0) {
+      requestAnimationFrame(releaseMinHeight);
+    } else {
+      let remaining = imgs.filter((img) => !img.complete).length;
+      if (remaining === 0) {
+        requestAnimationFrame(releaseMinHeight);
+      } else {
+        const onSettled = () => {
+          remaining -= 1;
+          if (remaining <= 0) releaseMinHeight();
+        };
+        for (const img of imgs) {
+          if (!img.complete) {
+            img.addEventListener("load", onSettled, { once: true });
+            img.addEventListener("error", onSettled, { once: true });
+          }
+        }
+      }
+    }
+
+    sizeObserver.observe(card);
+    viewObserver.observe(card);
+  };
+
+  // 只負責將即將進入可視區的佔位符還原；回收僅在捲動停穩後以更大的滯回緩衝區執行，杜絕邊界震盪
+  const restoreObserver = new IntersectionObserver(
     (entries) => {
-      if (feedMotion || orderedPosts.length <= 60) return;
+      if (feedMotion) return;
       for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
         const node = entry.target as HTMLElement;
-        if (
-          entry.isIntersecting &&
-          node.classList.contains("post-placeholder")
-        ) {
-          const post = postsById.get(node.dataset.postId ?? "");
-          const index = orderedPosts.indexOf(node);
-          if (!post || index < 0) continue;
-          const card = renderPost(post, true, true);
-          virtualObserver.unobserve(node);
-          orderedPosts[index] = card;
-          node.replaceWith(card);
-          virtualObserver.observe(card);
-          sizeObserver.observe(card);
-          viewObserver.observe(card);
-        } else if (!entry.isIntersecting)
-          evictCard(
-            node,
-            cardHeights.get(node) ?? entry.boundingClientRect.height,
-          );
+        if (node.classList.contains("post-placeholder")) {
+          restoreCard(node);
+        }
       }
     },
-    { rootMargin: "1500px 0px" },
+    { rootMargin: `${RESTORE_MARGIN}px 0px` },
   );
+
   const trimCards = () => {
     if (
       disposed ||
       feedMotion ||
       feed.classList.contains("is-switching") ||
-      orderedPosts.length <= 60
+      orderedPosts.length <= VIRTUAL_THRESHOLD
     )
       return;
     const offscreen = orderedPosts
       .filter((node) => !node.classList.contains("post-placeholder"))
       .map((node) => ({ node, rect: node.getBoundingClientRect() }))
       .filter(
-        ({ rect }) => rect.bottom < -1500 || rect.top > innerHeight + 1500,
+        ({ rect }) =>
+          rect.bottom < -EVICT_MARGIN || rect.top > innerHeight + EVICT_MARGIN,
       );
-    for (const { node, rect } of offscreen)
-      evictCard(node, cardHeights.get(node) ?? rect.height);
+    for (const { node, rect } of offscreen) {
+      const id = node.dataset.postId ?? "";
+      evictCard(
+        node,
+        (id ? cardHeightsById.get(id) : undefined) ?? rect.height,
+      );
+    }
+  };
+
+  const onFeedScroll = () => {
+    closeComposerPickers();
+    scheduleTrimCards();
   };
 
   const resetFeed = (head?: HTMLElement): void => {
@@ -878,9 +971,12 @@ export function mountFeed(container: HTMLElement): FeedControls {
     }
     orderedPosts.length = 0;
     postsById.clear();
+    cardHeightsById.clear();
     pendingViews.clear();
+    window.clearTimeout(trimTimer);
+    trimTimer = 0;
     sizeObserver.disconnect();
-    virtualObserver.disconnect();
+    restoreObserver.disconnect();
     feed.replaceChildren();
     if (head) feed.append(head);
     columnsRoot = null;
@@ -913,12 +1009,11 @@ export function mountFeed(container: HTMLElement): FeedControls {
         postsById.set(post.id, post);
         orderedPosts.push(node);
         viewObserver.observe(node);
-        virtualObserver.observe(node);
         sizeObserver.observe(node);
         return node;
       });
     placePosts(nodes);
-    requestAnimationFrame(trimCards);
+    scheduleTrimCards();
   };
 
   /**
@@ -939,9 +1034,8 @@ export function mountFeed(container: HTMLElement): FeedControls {
     activeColumnCount = 0;
     ensureLayout();
     viewObserver.observe(node);
-    virtualObserver.observe(node);
     sizeObserver.observe(node);
-    requestAnimationFrame(trimCards);
+    scheduleTrimCards();
     return node;
   };
 
@@ -1013,7 +1107,7 @@ export function mountFeed(container: HTMLElement): FeedControls {
       feed.classList.remove("is-entering-prep");
       if (!keepSwitching) {
         feed.classList.remove("is-switching");
-        requestAnimationFrame(trimCards);
+        scheduleTrimCards();
       }
     }
   };
@@ -1419,7 +1513,7 @@ export function mountFeed(container: HTMLElement): FeedControls {
     closeComposerPickers();
   });
 
-  window.addEventListener("scroll", closeComposerPickers, { passive: true });
+  window.addEventListener("scroll", onFeedScroll, { passive: true });
   window.addEventListener("resize", closeComposerPickers);
 
   const accountMenuObserver = accountMenu
@@ -2384,9 +2478,10 @@ export function mountFeed(container: HTMLElement): FeedControls {
       state.seq += 1;
       timelineRequest?.abort();
       window.clearTimeout(viewTimer);
+      window.clearTimeout(trimTimer);
       pendingViews.clear();
       sizeObserver.disconnect();
-      virtualObserver.disconnect();
+      restoreObserver.disconnect();
       clearFeedMotion();
       unsubscribeLiveStats();
       observer.disconnect();
@@ -2394,7 +2489,7 @@ export function mountFeed(container: HTMLElement): FeedControls {
       viewObserver.disconnect();
       accountMenuObserver?.disconnect();
       closeComposerPickers();
-      window.removeEventListener("scroll", closeComposerPickers);
+      window.removeEventListener("scroll", onFeedScroll);
       window.removeEventListener("resize", closeComposerPickers);
       for (const [query] of COLUMN_QUERIES) {
         matchMedia(query).removeEventListener("change", onMediaChange);
