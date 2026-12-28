@@ -1,7 +1,16 @@
 import { clearAccountDraft } from "../feed/draft";
 import { navigate } from "astro:transitions/client";
 import { ApiError, apiRequest } from "../core/http";
-import type { Account, DmPolicy, FeedUser, S3Config } from "../core/types";
+import type {
+  Account,
+  DmPolicy,
+  FeedUser,
+  PasskeyAuthOptions,
+  PasskeyItem,
+  PasskeyRegistrationOptions,
+  S3Config,
+} from "../core/types";
+import { createPasskeyCredential, getPasskeyAssertion } from "../core/webauthn";
 
 export type { Account, S3Config };
 
@@ -305,4 +314,76 @@ export async function testS3Connection(config: S3Config): Promise<string> {
     body: JSON.stringify(config),
   });
   return response.message;
+}
+
+export async function listPasskeys(): Promise<PasskeyItem[]> {
+  const response = await apiRequest<{ passkeys: PasskeyItem[] }>(
+    "/me/passkeys",
+  );
+  return response.passkeys;
+}
+
+export async function registerPasskey(name: string): Promise<PasskeyItem> {
+  const { options } = await apiRequest<{
+    options: PasskeyRegistrationOptions;
+  }>("/me/passkeys/options", { method: "POST" });
+  const credential = await createPasskeyCredential(options);
+  const response = await apiRequest<{ passkey: PasskeyItem }>("/me/passkeys", {
+    method: "POST",
+    body: JSON.stringify({ ...credential, name }),
+  });
+  return response.passkey;
+}
+
+export async function renamePasskey(
+  id: string,
+  name: string,
+): Promise<PasskeyItem> {
+  const response = await apiRequest<{ passkey: PasskeyItem }>(
+    `/me/passkeys/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    },
+  );
+  return response.passkey;
+}
+
+export async function deletePasskey(id: string): Promise<void> {
+  await apiRequest<{ ok: true }>(`/me/passkeys/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function signInWithPasskey(
+  identifier?: string,
+): Promise<SignInResult> {
+  const { options } = await apiRequest<{ options: PasskeyAuthOptions }>(
+    "/auth/passkey/options",
+    {
+      method: "POST",
+      body: JSON.stringify(identifier ? { identifier } : {}),
+    },
+  );
+  const assertion = await getPasskeyAssertion(options);
+  const response = await apiRequest<AccountResponse>("/auth/passkey/verify", {
+    method: "POST",
+    body: JSON.stringify(assertion),
+  });
+  if (!response.account) throw new ApiError("登录响应中没有账号信息。");
+  const next = normalizeAccount(response.account);
+  setAccount(next);
+  sessionPromise = Promise.resolve(next);
+  return { account: next, restored: Boolean(response.restored) };
+}
+
+export async function stopImpersonation(): Promise<Account> {
+  const response = await apiRequest<AccountResponse>("/auth/impersonate/stop", {
+    method: "POST",
+  });
+  if (!response.account) throw new ApiError("未能恢复管理员账号。");
+  const next = normalizeAccount(response.account);
+  setAccount(next);
+  sessionPromise = Promise.resolve(next);
+  return next;
 }

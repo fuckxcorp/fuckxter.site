@@ -28,6 +28,7 @@ const RESERVED_HANDLES = new Set([
   "user",
   "post",
   "settings",
+  "admin",
   "api",
   "assets",
   "dm",
@@ -153,6 +154,13 @@ export async function loginOrRegister(
       }
     }
     if (user) {
+      if (user.suspended_at) {
+        throw new HttpError(
+          403,
+          "ACCOUNT_SUSPENDED",
+          "该账号已被管理员停用，无法登录。",
+        );
+      }
       if (!recovery && user.two_factor_enabled) {
         if (!code?.trim()) {
           throw new HttpError(428, "TWO_FACTOR_REQUIRED", "请输入动态验证码。");

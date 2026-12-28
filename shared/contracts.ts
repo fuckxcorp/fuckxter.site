@@ -207,6 +207,11 @@ export interface AccountProfile {
 
 export interface Account {
   id: string;
+  role?: "user" | "admin";
+  impersonating?: {
+    adminHandle: string;
+    adminName: string;
+  } | null;
   profile: AccountProfile;
   avatarUrl: string | null;
   headerUrl: string | null;
@@ -214,6 +219,143 @@ export interface Account {
   recoveryCodeCount: number;
   dmPolicy?: DmPolicy;
   createdAt: string;
+}
+
+export interface AdminOverview {
+  counts: {
+    users: number;
+    posts: number;
+    comments: number;
+    media: number;
+    verifiedUsers: number;
+    suspendedUsers: number;
+    postsLast24h: number;
+    usersLast24h: number;
+  };
+  recentPosts: AdminPostItem[];
+  recentUsers: AdminUserItem[];
+}
+
+export interface AdminUserItem {
+  id: string;
+  handle: string;
+  name: string;
+  email: string;
+  role: "user" | "admin";
+  verified: boolean;
+  suspendedAt: string | null;
+  avatarUrl: string | null;
+  createdAt: string;
+  stats: {
+    posts: number;
+    followers: number;
+    sessions: number;
+  };
+}
+
+export interface AdminPostItem {
+  id: string;
+  slug: string;
+  text: string;
+  visibility: PostVisibility;
+  createdAt: string;
+  mediaCount: number;
+  coverUrl: string | null;
+  coverType: string | null;
+  author: {
+    id: string;
+    handle: string;
+    name: string;
+    verified: boolean;
+    avatarUrl: string | null;
+  };
+  stats: PostStats;
+}
+
+export interface AdminCommentItem {
+  id: string;
+  postId: string;
+  postSlug: string;
+  postAuthorHandle: string;
+  postExcerpt: string;
+  text: string;
+  mediaCount: number;
+  createdAt: string;
+  author: {
+    id: string;
+    handle: string;
+    name: string;
+    verified: boolean;
+    avatarUrl: string | null;
+  };
+}
+
+export interface AdminAnnouncementItem {
+  eventKey: string;
+  title: string;
+  body: string;
+  href: string | null;
+  recipientCount: number;
+  createdAt: string;
+}
+
+export interface AdminTrashPostItem {
+  id: string;
+  slug: string;
+  text: string;
+  visibility: PostVisibility;
+  mediaCount: number;
+  createdAt: string;
+  deletedAt: string;
+  author: {
+    id: string;
+    handle: string;
+    name: string;
+    avatarUrl: string | null;
+  };
+}
+
+export interface AdminTrashCommentItem {
+  id: string;
+  postId: string;
+  postSlug: string;
+  postAuthorHandle: string;
+  text: string;
+  mediaCount: number;
+  createdAt: string;
+  deletedAt: string;
+  author: {
+    id: string;
+    handle: string;
+    name: string;
+    avatarUrl: string | null;
+  };
+}
+
+export interface AdminTrashUserItem {
+  id: string;
+  handle: string;
+  name: string;
+  email: string;
+  createdAt: string;
+  deletedAt: string;
+  avatarUrl: string | null;
+}
+
+export interface AdminMediaItem {
+  id: string;
+  originalName: string;
+  contentType: string;
+  byteSize: number;
+  refCount: number;
+  isOrphan: boolean;
+  createdAt: string;
+  previewUrl: string;
+  owner: {
+    id: string;
+    handle: string;
+    name: string;
+  };
 }
 
 export interface S3Config {
@@ -264,4 +406,43 @@ export interface NotificationPage {
 export interface UnreadCounts {
   notifications: number;
   messages: number;
+}
+
+export interface PasskeyItem {
+  id: string;
+  name: string;
+  transports: string[];
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+export interface PasskeyRegistrationOptions {
+  challenge: string;
+  rp: { name: string; id: string };
+  user: { id: string; name: string; displayName: string };
+  pubKeyCredParams: Array<{ type: "public-key"; alg: number }>;
+  timeout: number;
+  attestation: "none";
+  authenticatorSelection: {
+    residentKey: "preferred" | "required" | "discouraged";
+    requireResidentKey: boolean;
+    userVerification: "preferred" | "required" | "discouraged";
+  };
+  excludeCredentials: Array<{
+    type: "public-key";
+    id: string;
+    transports?: string[];
+  }>;
+}
+
+export interface PasskeyAuthOptions {
+  challenge: string;
+  rpId: string;
+  timeout: number;
+  userVerification: "preferred" | "required" | "discouraged";
+  allowCredentials?: Array<{
+    type: "public-key";
+    id: string;
+    transports?: string[];
+  }>;
 }

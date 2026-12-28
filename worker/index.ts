@@ -12,6 +12,7 @@ import { withMessagesPageHtml } from "./pages/messages-page";
 import { withPostPageHtml } from "./pages/post-page";
 import { withUserPageHtml } from "./pages/user-page";
 import { pruneSearchIndex } from "./posts/posts";
+import { adminRoutes } from "./routes/admin";
 import { authRoutes } from "./routes/auth";
 import { feedRoutes } from "./routes/feed";
 import { meRoutes } from "./routes/me";
@@ -42,6 +43,7 @@ const CONNECTIONS_ASSET_PATH = /^\/user\/([^/]+)\/(followers|following)\/?$/i;
 const PRETTY_ASSET_PATHS = new Set([
   "/",
   "/connections",
+  "/admin",
   "/login",
   "/notice",
   "/saved",
@@ -233,6 +235,7 @@ function cachePage(response: Response, staticPage = false): Response {
 }
 
 const ROUTES: RouteHandler[] = [
+  adminRoutes,
   feedRoutes,
   authRoutes,
   noticeRoutes,
@@ -288,6 +291,7 @@ function resolveApiRequestPath(url: URL, env: Env): string | null {
 
   const isDedicatedApiPath =
     lower === "/health" ||
+    lower.startsWith("/admin-api/") ||
     lower === "/timeline" ||
     lower === "/search" ||
     lower === "/me" ||

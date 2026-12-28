@@ -82,6 +82,8 @@ export interface UserRow {
   pending_totp_session: string | null;
   pending_totp_expires: number | null;
   two_factor_enabled: number;
+  role?: string;
+  suspended_at?: string | null;
   deleted_at: string | null;
   created_at: string;
   updated_at: string;

@@ -2953,3 +2953,60 @@ html[lang="vi-Hani"] body * {
 html.i18n-pending body {
   visibility: hidden;
 }
+
+.impersonate-banner {
+  position: fixed;
+  left: 1rem;
+  bottom: 1rem;
+  z-index: 1200;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.7rem;
+  max-width: calc(100vw - 2rem);
+  padding: 0.58rem 0.85rem 0.58rem 1rem;
+  border-radius: 12px;
+  background: #0c1424;
+  color: #f8fafc;
+  box-shadow: 0 12px 32px rgb(0 0 0 / 32%);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.impersonate-banner-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.impersonate-banner-text::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #38bdf8;
+  box-shadow: 0 0 0 3px rgb(56 189 248 / 28%);
+}
+
+.impersonate-return-btn {
+  border: 0;
+  padding: 0.34rem 0.75rem;
+  border-radius: 7px;
+  background: #004c9e;
+  color: #fff;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 800;
+  cursor: pointer;
+  transform: skewX(-10deg);
+  transition: background 150ms ease;
+}
+
+.impersonate-return-btn:hover:not(:disabled) {
+  background: #1565c0;
+}
+
+.impersonate-return-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

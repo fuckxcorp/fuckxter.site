@@ -29,6 +29,12 @@ import { ApiError, apiEndpoint } from "../core/http";
 import { onPageReady } from "../core/page";
 import { openPostShareMenu } from "../ui/share";
 import { openPostRepostMenu, quotePost } from "../ui/repost";
+import {
+  capturePostAnchor,
+  consumeBackSnapshot,
+  restoreListScroll,
+  saveListSnapshot,
+} from "../ui/scroll-restore";
 import type { Post, UserProfile } from "../core/types";
 import {
   conversationPath,
@@ -153,6 +159,7 @@ const postList: {
   posts: Post[];
   onChange: () => void;
   reload?: () => Promise<void>;
+  onBeforeNavigate?: (postId?: string) => void;
 } = {
   posts: [],
   onChange: () => {},
@@ -251,6 +258,7 @@ function bindPostList(
 
     if (!btn) {
       if (target.closest("a, button, input, textarea")) return;
+      postList.onBeforeNavigate?.(post.id);
       navigate(postPath(post));
       return;
     }
@@ -304,6 +312,7 @@ function bindPostList(
         requestAuthentication();
         return;
       }
+      postList.onBeforeNavigate?.(post.id);
       navigate(`${postPath(post)}#reply`);
       return;
     }
@@ -688,6 +697,31 @@ const mount = async () => {
         filterSummary.textContent = parts.join(" · ");
       };
 
+      const backSnapshot = consumeBackSnapshot();
+      let savedForLeave = false;
+      let cursor: string | null = null;
+      let loadingPosts = false;
+      let requestSeq = 0;
+
+      const rememberUserPosition = (postId?: string) => {
+        if (!postList.posts.length) return;
+        savedForLeave = true;
+        saveListSnapshot({
+          ...capturePostAnchor(postsRoot, postId),
+          posts: [...postList.posts],
+          nextCursor: cursor,
+          done: !cursor,
+        });
+      };
+      postList.onBeforeNavigate = rememberUserPosition;
+      document.addEventListener(
+        "astro:before-swap",
+        () => {
+          if (!savedForLeave) rememberUserPosition();
+        },
+        { once: true },
+      );
+
       let initialPage =
         bootstrapMatches && !activeQuery && !activeDate
           ? {
@@ -695,9 +729,6 @@ const mount = async () => {
               nextCursor: bootstrap!.nextCursor,
             }
           : null;
-      let cursor: string | null = null;
-      let loadingPosts = false;
-      let requestSeq = 0;
 
       const currentFilterOptions = () => {
         const q = activeQuery || undefined;
@@ -816,7 +847,26 @@ const mount = async () => {
       );
 
       syncFilterUi();
-      void reloadPosts();
+      if (backSnapshot?.posts?.length) {
+        cursor = backSnapshot.nextCursor ?? null;
+        bindPostList(
+          postsRoot,
+          backSnapshot.posts,
+          () => {},
+          reloadPosts,
+          false,
+          emptyLabel(),
+        );
+        more.hidden = !cursor;
+        syncFilterUi(backSnapshot.posts.length);
+        restoreListScroll(postsRoot, backSnapshot);
+      } else {
+        void reloadPosts().then(() => {
+          if (backSnapshot && postsRoot.isConnected) {
+            restoreListScroll(postsRoot, backSnapshot);
+          }
+        });
+      }
     })
     .catch((error: unknown) => {
       bannerHost.hidden = true;

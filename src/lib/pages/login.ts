@@ -3,11 +3,13 @@ import {
   hydrateSession,
   requestPasswordReset,
   signIn,
+  signInWithPasskey,
 } from "../accounts/auth";
 import { ApiError } from "../core/http";
 import { t } from "../i18n";
 import { onPageReady } from "../core/page";
 import { isValidEmail } from "../core/validation";
+import { isPasskeySupported } from "../core/webauthn";
 
 /** 只接受站内路径，避免 ?next= 被拿去做跳转钓鱼。 */
 function nextPath(): string {
@@ -54,6 +56,12 @@ onPageReady(() => {
   const submit = root.querySelector<HTMLButtonElement>(
     "[data-role=login-submit]",
   )!;
+  const passkeyWrap = root.querySelector<HTMLElement>(
+    "[data-role=passkey-wrap]",
+  );
+  const passkeyBtn = root.querySelector<HTMLButtonElement>(
+    "[data-role=passkey-login]",
+  );
   const recoveryToggle = root.querySelector<HTMLButtonElement>(
     "[data-role=use-recovery]",
   )!;
@@ -105,6 +113,9 @@ onPageReady(() => {
         : codeRequested
           ? "验证并登录"
           : "登录";
+    if (passkeyWrap) {
+      passkeyWrap.hidden = forgot || !isPasskeySupported();
+    }
   };
 
   const setStatus = (message: string) => {
@@ -164,6 +175,24 @@ onPageReady(() => {
 
   restoredContinue.addEventListener("click", () => {
     location.href = nextPath();
+  });
+
+  passkeyBtn?.addEventListener("click", async () => {
+    passkeyBtn.disabled = true;
+    submit.disabled = true;
+    setStatus("请在系统弹窗中验证通行密钥…");
+    try {
+      const email = identifier.value.trim();
+      await signInWithPasskey(isValidEmail(email) ? email : undefined);
+      location.href = nextPath();
+    } catch (error) {
+      setStatus(
+        error instanceof Error ? error.message : "通行密钥登录失败，请重试。",
+      );
+    } finally {
+      passkeyBtn.disabled = false;
+      submit.disabled = false;
+    }
   });
 
   recoveryToggle.addEventListener("click", () => {

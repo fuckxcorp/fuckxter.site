@@ -806,6 +806,129 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+.passkey-create-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: center;
+  margin-top: 0.35rem;
+}
+
+.passkey-name-input {
+  flex: 1 1 170px;
+  min-width: 0;
+  padding: 0.52rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-bg);
+  color: var(--color-text-strong);
+  font: inherit;
+  font-size: 0.86rem;
+}
+
+.passkey-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  margin-top: 0.5rem;
+}
+
+.passkey-empty {
+  margin: 0;
+  padding: 0.75rem 0.85rem;
+  border-radius: 10px;
+  background: var(--color-bg-subtle);
+  color: var(--color-text-muted);
+  font-size: 0.82rem;
+  line-height: 1.5;
+}
+
+.passkey-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.72rem 0.85rem;
+  border-radius: 12px;
+  background: var(--color-bg-subtle);
+}
+
+.passkey-item-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  min-width: 0;
+}
+
+.passkey-item-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.passkey-item-name {
+  color: var(--color-text-strong);
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.passkey-item-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.48rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, #003d84 14%, transparent);
+  color: #004c9e;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+[data-theme="dark"] .passkey-item-badge {
+  background: color-mix(in srgb, #4f9cff 18%, transparent);
+  color: #82b9ff;
+}
+
+.passkey-item-meta {
+  color: var(--color-text-muted);
+  font-size: 0.76rem;
+}
+
+.passkey-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.passkey-mini-btn {
+  padding: 0.3rem 0.62rem;
+  border: 0;
+  border-radius: 8px;
+  background: var(--color-bg);
+  color: var(--color-text-strong);
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    opacity 150ms ease,
+    background 150ms ease;
+}
+
+.passkey-mini-btn:hover:not(:disabled) {
+  opacity: 0.85;
+}
+
+.passkey-mini-btn.is-danger {
+  color: #d92d4a;
+}
+
+.passkey-mini-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 @media (max-width: 900px) {
   .security-advanced {
     grid-template-columns: minmax(0, 1fr);

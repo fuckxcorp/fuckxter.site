@@ -9,6 +9,13 @@ import {
   updateDmPolicy,
   updateProfile,
 } from "../accounts/accounts";
+import {
+  beginPasskeyRegistration,
+  deletePasskey,
+  finishPasskeyRegistration,
+  listPasskeys,
+  renamePasskey,
+} from "../accounts/passkey";
 import { testStorageConnection } from "../accounts/s3";
 import {
   accountFromRow,
@@ -196,6 +203,52 @@ export const meRoutes: RouteHandler = async ({
         request,
         env,
       );
+    }
+  }
+
+  if (parts[2] === "passkeys") {
+    if (parts.length === 3 && method === "GET") {
+      return json({ passkeys: await listPasskeys(env, user.id) }, request, env);
+    }
+    if (parts.length === 4 && parts[3] === "options" && method === "POST") {
+      return json(
+        { options: await beginPasskeyRegistration(request, env, user) },
+        request,
+        env,
+      );
+    }
+    if (parts.length === 3 && method === "POST") {
+      const body = await readJson<{
+        id?: unknown;
+        rawId?: unknown;
+        name?: unknown;
+        transports?: unknown;
+        response?: {
+          clientDataJSON?: unknown;
+          attestationObject?: unknown;
+          transports?: unknown;
+        };
+      }>(request);
+      return json(
+        { passkey: await finishPasskeyRegistration(request, env, user, body) },
+        request,
+        env,
+        { status: 201 },
+      );
+    }
+    if (parts.length === 4) {
+      const passkeyId = segment(parts, 3);
+      if (method === "PATCH") {
+        const body = await readJson<{ name?: unknown }>(request);
+        return json(
+          { passkey: await renamePasskey(env, user.id, passkeyId, body.name) },
+          request,
+          env,
+        );
+      }
+      if (method === "DELETE") {
+        return json(await deletePasskey(env, user.id, passkeyId), request, env);
+      }
     }
   }
 

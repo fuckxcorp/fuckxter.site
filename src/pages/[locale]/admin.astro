@@ -1,0 +1,403 @@
+---
+import "../../styles/admin.css";
+import Layout from "../../layouts/Layout.astro";
+import Header from "../../components/Header.astro";
+import { getLocaleStaticPaths } from "../../lib/i18n/server";
+
+export function getStaticPaths() {
+  return getLocaleStaticPaths();
+}
+---
+
+<Layout title="管理后台">
+  <div class="app admin-page" data-admin>
+    <Header search />
+    <main class="admin-main">
+      <header class="admin-hero">
+        <div>
+          <h1 class="admin-hero-title">
+            <span>管理后台</span>
+            <span class="admin-badge-pill">ADMIN</span>
+          </h1>
+          <p class="admin-hero-sub">
+            管理全站帖子、用户账号、评论与 FXTeR 官方公告
+          </p>
+        </div>
+        <button
+          type="button"
+          class="admin-btn"
+          data-role="admin-refresh"
+          hidden
+        >
+          <span>刷新数据</span>
+        </button>
+      </header>
+
+      <section class="admin-gate" data-role="admin-gate">
+        <h2 data-role="admin-gate-title">正在校验管理员权限…</h2>
+        <p data-role="admin-gate-desc">请稍候，正在确认当前账号角色。</p>
+        <a
+          href="/"
+          class="admin-btn is-primary"
+          data-role="admin-gate-home"
+          hidden
+        >
+          <span>返回首页</span>
+        </a>
+      </section>
+
+      <div data-role="admin-workspace" hidden>
+        <nav class="admin-nav" aria-label="管理模块">
+          <button
+            type="button"
+            class="admin-tab is-active"
+            data-admin-tab="overview"
+          >
+            <span>概览</span>
+          </button>
+          <button type="button" class="admin-tab" data-admin-tab="posts">
+            <span>帖子管理</span>
+          </button>
+          <button type="button" class="admin-tab" data-admin-tab="users">
+            <span>用户管理</span>
+          </button>
+          <button type="button" class="admin-tab" data-admin-tab="comments">
+            <span>评论管理</span>
+          </button>
+          <button type="button" class="admin-tab" data-admin-tab="media">
+            <span>媒体墙</span>
+          </button>
+          <button type="button" class="admin-tab" data-admin-tab="trash">
+            <span>回收站</span>
+          </button>
+          <button
+            type="button"
+            class="admin-tab"
+            data-admin-tab="announcements"
+          >
+            <span>系统公告</span>
+          </button>
+        </nav>
+
+        <!-- 概览 -->
+        <section class="admin-panel" data-admin-panel="overview">
+          <div class="admin-kpi-grid" data-role="admin-kpis"></div>
+          <div class="admin-overview-split">
+            <div class="admin-section">
+              <div class="admin-section-head">
+                <h2>最新帖子</h2>
+                <button type="button" class="admin-btn" data-admin-jump="posts">
+                  <span>管理全部</span>
+                </button>
+              </div>
+              <div class="admin-list" data-role="overview-posts"></div>
+            </div>
+            <div class="admin-section">
+              <div class="admin-section-head">
+                <h2>新注册用户</h2>
+                <button type="button" class="admin-btn" data-admin-jump="users">
+                  <span>管理全部</span>
+                </button>
+              </div>
+              <div class="admin-list" data-role="overview-users"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 帖子管理 -->
+        <section class="admin-panel" data-admin-panel="posts" hidden>
+          <form class="admin-toolbar" data-role="posts-filter-form">
+            <input
+              type="search"
+              class="admin-input admin-search-input"
+              data-role="posts-search"
+              placeholder="搜索帖子正文、作者或帖子 ID"
+              autocomplete="off"
+            />
+            <input
+              type="text"
+              class="admin-input"
+              data-role="posts-handle"
+              placeholder="按 @handle 筛选"
+              autocomplete="off"
+            />
+            <select class="admin-select" data-role="posts-visibility">
+              <option value="">全部可见性</option>
+              <option value="public">公开可见</option>
+              <option value="mutual">仅互关可见</option>
+              <option value="private">私密贴</option>
+            </select>
+            <button type="submit" class="admin-btn is-primary">
+              <span>筛选</span>
+            </button>
+            <span class="admin-count-meta" data-role="posts-total"></span>
+          </form>
+          <div class="admin-batch-bar" data-role="posts-batch-bar" hidden>
+            <label class="admin-check-label">
+              <input type="checkbox" data-role="posts-select-all" />
+              <span data-role="posts-selected-count">已选 0 条</span>
+            </label>
+            <div class="admin-batch-actions">
+              <button
+                type="button"
+                class="admin-btn"
+                data-role="posts-batch-private"
+              >
+                <span>批量改为私密</span>
+              </button>
+              <button
+                type="button"
+                class="admin-btn"
+                data-role="posts-batch-public"
+              >
+                <span>批量恢复公开</span>
+              </button>
+              <button
+                type="button"
+                class="admin-btn is-danger"
+                data-role="posts-batch-delete"
+              >
+                <span>批量强制删除</span>
+              </button>
+            </div>
+          </div>
+          <div class="admin-list" data-role="admin-posts-list"></div>
+        </section>
+
+        <!-- 用户管理 -->
+        <section class="admin-panel" data-admin-panel="users" hidden>
+          <form class="admin-toolbar" data-role="users-filter-form">
+            <input
+              type="search"
+              class="admin-input admin-search-input"
+              data-role="users-search"
+              placeholder="搜索用户名、@handle 或邮箱"
+              autocomplete="off"
+            />
+            <select class="admin-select" data-role="users-filter">
+              <option value="all">全部用户</option>
+              <option value="admin">管理员</option>
+              <option value="verified">已认证</option>
+              <option value="suspended">已停用</option>
+            </select>
+            <button type="submit" class="admin-btn is-primary">
+              <span>筛选</span>
+            </button>
+            <span class="admin-count-meta" data-role="users-total"></span>
+          </form>
+          <div class="admin-list" data-role="admin-users-list"></div>
+        </section>
+
+        <!-- 评论管理 -->
+        <section class="admin-panel" data-admin-panel="comments" hidden>
+          <form class="admin-toolbar" data-role="comments-filter-form">
+            <input
+              type="search"
+              class="admin-input admin-search-input"
+              data-role="comments-search"
+              placeholder="搜索回复正文或作者"
+              autocomplete="off"
+            />
+            <input
+              type="text"
+              class="admin-input"
+              data-role="comments-handle"
+              placeholder="按 @handle 筛选"
+              autocomplete="off"
+            />
+            <button type="submit" class="admin-btn is-primary">
+              <span>筛选</span>
+            </button>
+            <span class="admin-count-meta" data-role="comments-total"></span>
+          </form>
+          <div
+            class="admin-filter-banner"
+            data-role="comments-post-filter"
+            hidden
+          >
+            <span data-role="comments-post-label"></span>
+            <button
+              type="button"
+              class="admin-btn"
+              data-role="comments-post-clear"
+            >
+              <span>查看全部回复</span>
+            </button>
+          </div>
+          <div class="admin-batch-bar" data-role="comments-batch-bar" hidden>
+            <label class="admin-check-label">
+              <input type="checkbox" data-role="comments-select-all" />
+              <span data-role="comments-selected-count">已选 0 条</span>
+            </label>
+            <div class="admin-batch-actions">
+              <button
+                type="button"
+                class="admin-btn is-danger"
+                data-role="comments-batch-delete"
+              >
+                <span>批量强制删除</span>
+              </button>
+            </div>
+          </div>
+          <div class="admin-list" data-role="admin-comments-list"></div>
+        </section>
+
+        <!-- 系统公告 -->
+        <section class="admin-panel" data-admin-panel="announcements" hidden>
+          <div class="admin-announce-grid">
+            <div class="admin-section">
+              <div class="admin-section-head">
+                <h2>发送 FXTeR 官方通知</h2>
+              </div>
+              <form class="admin-form" data-role="announce-form">
+                <div class="admin-field">
+                  <label for="announce-target">发送范围</label>
+                  <div class="admin-form-row">
+                    <select
+                      id="announce-target"
+                      class="admin-select"
+                      data-role="announce-target"
+                    >
+                      <option value="all">全站活跃用户</option>
+                      <option value="handle">指定单个用户</option>
+                    </select>
+                    <input
+                      type="text"
+                      class="admin-input"
+                      data-role="announce-handle"
+                      placeholder="@handle"
+                      autocomplete="off"
+                      hidden
+                    />
+                  </div>
+                </div>
+                <div class="admin-field">
+                  <label for="announce-title">通知标题</label>
+                  <input
+                    id="announce-title"
+                    type="text"
+                    class="admin-input"
+                    data-role="announce-title"
+                    maxlength="80"
+                    placeholder="例如：FXTeR v1.3.0 更新公告"
+                    required
+                  />
+                </div>
+                <div class="admin-field">
+                  <label for="announce-body">通知正文</label>
+                  <textarea
+                    id="announce-body"
+                    class="admin-textarea"
+                    data-role="announce-body"
+                    maxlength="500"
+                    placeholder="输入需要推播的公告内容…"
+                    required
+                  ></textarea>
+                </div>
+                <div class="admin-field">
+                  <label for="announce-href">跳转链接（可选）</label>
+                  <input
+                    id="announce-href"
+                    type="text"
+                    class="admin-input"
+                    data-role="announce-href"
+                    placeholder="/post/... 或 https://..."
+                    autocomplete="off"
+                  />
+                </div>
+                <div class="admin-form-row">
+                  <button
+                    type="submit"
+                    class="admin-btn is-primary"
+                    data-role="announce-submit"
+                  >
+                    <span>立即推送通知</span>
+                  </button>
+                  <p class="admin-status" data-role="announce-status"></p>
+                </div>
+              </form>
+            </div>
+
+            <div class="admin-section">
+              <div class="admin-section-head">
+                <h2>近期公告记录</h2>
+              </div>
+              <div
+                class="admin-list"
+                data-role="admin-announcements-list"
+              ></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 媒体审查墙 -->
+        <section class="admin-panel" data-admin-panel="media" hidden>
+          <form class="admin-toolbar" data-role="media-filter-form">
+            <input
+              type="search"
+              class="admin-input admin-search-input"
+              data-role="media-search"
+              placeholder="搜索文件名、@handle 或媒体 ID"
+              autocomplete="off"
+            />
+            <select class="admin-select" data-role="media-kind">
+              <option value="all">全部媒体</option>
+              <option value="image">图片</option>
+              <option value="gif">GIF 动图</option>
+              <option value="video">视频</option>
+              <option value="orphan">仅孤儿文件</option>
+            </select>
+            <button type="submit" class="admin-btn is-primary">
+              <span>筛选</span>
+            </button>
+            <button
+              type="button"
+              class="admin-btn is-danger"
+              data-role="media-purge-orphans"
+            >
+              <span>清理全部孤儿媒体</span>
+            </button>
+            <span class="admin-count-meta" data-role="media-summary"></span>
+          </form>
+          <div class="admin-media-grid" data-role="admin-media-grid"></div>
+        </section>
+
+        <!-- 回收站 -->
+        <section class="admin-panel" data-admin-panel="trash" hidden>
+          <div class="admin-toolbar">
+            <div class="admin-subtabs" role="tablist">
+              <button
+                type="button"
+                class="admin-btn is-primary"
+                data-trash-type="posts"
+              >
+                <span>已删帖子</span>
+              </button>
+              <button
+                type="button"
+                class="admin-btn"
+                data-trash-type="comments"
+              >
+                <span>已删评论</span>
+              </button>
+              <button type="button" class="admin-btn" data-trash-type="users">
+                <span>已删账号</span>
+              </button>
+            </div>
+            <span class="admin-count-meta" data-role="trash-total"></span>
+          </div>
+          <div class="admin-list" data-role="admin-trash-list"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+</Layout>
+
+<script>
+  import { mountAdminPage } from "../../lib/pages/admin";
+  import { onPageReady } from "../../lib/core/page";
+
+  onPageReady(() => {
+    mountAdminPage();
+  });
+</script>

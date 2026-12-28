@@ -1,0 +1,663 @@
+.admin-page {
+  --admin-surface: #f5f5f7;
+  --admin-surface-2: #eceef2;
+  --admin-brand: #003d84;
+  --admin-brand-hi: #004c9e;
+  --admin-danger: #d92d4a;
+  --admin-ok: #15803d;
+}
+
+[data-theme="dark"] .admin-page {
+  --admin-surface: #121212;
+  --admin-surface-2: #1a1c22;
+  --admin-brand: #004c9e;
+  --admin-brand-hi: #1565c0;
+}
+
+.admin-main {
+  width: min(100%, 1160px);
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem 3.5rem;
+}
+
+.admin-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.35rem;
+}
+
+.admin-hero-title {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0;
+  font-size: 1.65rem;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+}
+
+.admin-badge-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.18rem 0.65rem;
+  border-radius: 5px;
+  background: var(--admin-brand);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transform: skewX(-12deg);
+}
+
+.admin-hero-sub {
+  margin: 0.35rem 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.88rem;
+}
+
+.admin-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1.35rem;
+}
+
+.admin-tab {
+  position: relative;
+  border: 0;
+  padding: 0.52rem 1.1rem;
+  border-radius: 8px;
+  background: var(--admin-surface);
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 750;
+  cursor: pointer;
+  transform: skewX(-12deg);
+  transition:
+    background 160ms ease,
+    color 160ms ease,
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.admin-tab > span {
+  display: inline-block;
+  transform: skewX(12deg);
+}
+
+.admin-tab:hover {
+  background: var(--admin-surface-2);
+  color: var(--color-text-strong);
+}
+
+.admin-tab.is-active {
+  background: var(--admin-brand);
+  color: #fff;
+}
+
+.admin-gate {
+  padding: 2.5rem 1.5rem;
+  border-radius: 18px;
+  background: var(--admin-surface);
+  text-align: center;
+}
+
+.admin-gate h2 {
+  margin: 0 0 0.5rem;
+  font-size: 1.2rem;
+  font-weight: 800;
+}
+
+.admin-gate p {
+  margin: 0 auto 1.1rem;
+  max-width: 480px;
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+  line-height: 1.6;
+}
+
+.admin-panel[hidden] {
+  display: none;
+}
+
+/* 概覽 KPI 卡片 */
+.admin-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 0.85rem;
+  margin-bottom: 1.35rem;
+}
+
+.admin-kpi {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 1rem 1.1rem;
+  border-radius: 16px;
+  background: var(--admin-surface);
+  overflow: hidden;
+}
+
+.admin-kpi::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 4px;
+  height: 100%;
+  background: var(--admin-brand);
+  opacity: 0.85;
+}
+
+.admin-kpi-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--color-text-muted);
+}
+
+.admin-kpi-value {
+  font-size: 1.75rem;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+}
+
+.admin-kpi-delta {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--admin-brand-hi);
+}
+
+.admin-overview-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.admin-section {
+  padding: 1.1rem 1.15rem;
+  border-radius: 18px;
+  background: var(--admin-surface);
+}
+
+.admin-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+
+.admin-section-head h2 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+/* 搜尋與篩選工具列 */
+.admin-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  margin-bottom: 1rem;
+}
+
+.admin-input,
+.admin-select,
+.admin-textarea {
+  border: 0;
+  border-radius: 10px;
+  background: var(--admin-surface);
+  color: var(--color-text-strong);
+  font: inherit;
+  font-size: 0.88rem;
+  padding: 0.58rem 0.85rem;
+  outline: none;
+  transition: background 150ms ease;
+}
+
+.admin-section .admin-input,
+.admin-section .admin-select,
+.admin-section .admin-textarea {
+  background: var(--color-bg);
+}
+
+.admin-input:focus,
+.admin-select:focus,
+.admin-textarea:focus {
+  background: color-mix(in srgb, var(--admin-surface) 88%, var(--admin-brand));
+}
+
+.admin-search-input {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.admin-count-meta {
+  margin-left: auto;
+  color: var(--color-text-muted);
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 卡片清單 */
+.admin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+
+.admin-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.9rem;
+  padding: 0.95rem 1.05rem;
+  border-radius: 15px;
+  background: var(--admin-surface);
+}
+
+.admin-section .admin-row {
+  background: var(--color-bg);
+}
+
+.admin-row-main {
+  flex: 1 1 320px;
+  min-width: 0;
+  display: flex;
+  gap: 0.8rem;
+}
+
+.admin-row-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.admin-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  margin-bottom: 0.3rem;
+}
+
+.admin-row-name {
+  font-weight: 800;
+  color: var(--color-text-strong);
+  text-decoration: none;
+}
+
+.admin-row-name:hover {
+  text-decoration: underline;
+}
+
+.admin-row-meta {
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+}
+
+.admin-row-text {
+  margin: 0.2rem 0 0.45rem;
+  color: var(--color-text-strong);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  display: -webkit-box;
+  line-clamp: 3;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.admin-row-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.1rem 0.48rem;
+  border-radius: 5px;
+  background: var(--admin-surface-2);
+  color: var(--color-text-strong);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.admin-tag.is-brand {
+  background: var(--admin-brand);
+  color: #fff;
+}
+
+.admin-tag.is-danger {
+  background: color-mix(in srgb, var(--admin-danger) 16%, transparent);
+  color: var(--admin-danger);
+}
+
+.admin-tag.is-ok {
+  background: color-mix(in srgb, var(--admin-ok) 15%, transparent);
+  color: var(--admin-ok);
+}
+
+.admin-thumb {
+  flex: none;
+  width: 68px;
+  height: 68px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #000;
+}
+
+.admin-thumb img,
+.admin-thumb video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.admin-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  flex: none;
+}
+
+.admin-btn {
+  border: 0;
+  border-radius: 7px;
+  padding: 0.42rem 0.78rem;
+  background: var(--admin-surface-2);
+  color: var(--color-text-strong);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  transform: skewX(-10deg);
+  transition:
+    background 140ms ease,
+    color 140ms ease,
+    opacity 140ms ease;
+}
+
+.admin-btn > span {
+  display: inline-block;
+  transform: skewX(10deg);
+}
+
+.admin-btn:hover:not(:disabled) {
+  background: var(--ink);
+  color: var(--ink-text);
+}
+
+.admin-btn.is-primary {
+  background: var(--admin-brand);
+  color: #fff;
+}
+
+.admin-btn.is-primary:hover:not(:disabled) {
+  background: var(--admin-brand-hi);
+}
+
+.admin-btn.is-danger {
+  background: color-mix(in srgb, var(--admin-danger) 14%, transparent);
+  color: var(--admin-danger);
+}
+
+.admin-btn.is-danger:hover:not(:disabled) {
+  background: var(--admin-danger);
+  color: #fff;
+}
+
+.admin-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 公告表單 */
+.admin-announce-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.admin-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.admin-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.admin-field label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--color-text-muted);
+}
+
+.admin-textarea {
+  min-height: 112px;
+  resize: vertical;
+}
+
+.admin-form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+  align-items: center;
+}
+
+.admin-status {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--color-text-muted);
+}
+
+.admin-status.is-error {
+  color: var(--admin-danger);
+}
+
+.admin-empty {
+  padding: 2rem 1rem;
+  border-radius: 14px;
+  background: var(--admin-surface);
+  color: var(--color-text-muted);
+  text-align: center;
+  font-size: 0.9rem;
+}
+
+.admin-filter-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+  padding: 0.72rem 1rem;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--admin-brand) 12%, var(--admin-surface));
+  color: var(--color-text-strong);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.admin-filter-banner[hidden] {
+  display: none;
+}
+
+.admin-batch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+  padding: 0.65rem 1rem;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--admin-brand) 10%, var(--admin-surface));
+}
+
+.admin-batch-bar[hidden] {
+  display: none;
+}
+
+.admin-batch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.admin-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--color-text-strong);
+  cursor: pointer;
+}
+
+.admin-row-check {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-top: 0.35rem;
+  accent-color: var(--admin-brand);
+  cursor: pointer;
+}
+
+.admin-inline-select {
+  border: 0;
+  border-radius: 7px;
+  padding: 0.32rem 0.55rem;
+  background: var(--admin-surface-2);
+  color: var(--color-text-strong);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+/* 媒體審查牆 */
+.admin-media-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+  gap: 0.9rem;
+}
+
+.admin-media-card {
+  display: flex;
+  flex-direction: column;
+  border-radius: 15px;
+  background: var(--admin-surface);
+  overflow: hidden;
+}
+
+.admin-media-stage {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  background: var(--admin-surface-2);
+  overflow: hidden;
+}
+
+.admin-media-stage img,
+.admin-media-stage video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.admin-media-badge {
+  position: absolute;
+  top: 0.5rem;
+  left: 0.5rem;
+  padding: 0.14rem 0.48rem;
+  border-radius: 5px;
+  background: rgb(12 20 36 / 78%);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.admin-media-badge.is-orphan {
+  left: auto;
+  right: 0.5rem;
+  background: rgb(217 45 74 / 92%);
+}
+
+.admin-media-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.75rem 0.85rem 0.85rem;
+}
+
+.admin-media-name {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--color-text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-media-meta {
+  color: var(--color-text-muted);
+  font-size: 0.76rem;
+}
+
+.admin-media-actions {
+  display: flex;
+  gap: 0.45rem;
+  margin-top: 0.4rem;
+}
+
+.admin-section .admin-empty {
+  background: var(--color-bg);
+}
+
+@media (max-width: 860px) {
+  .admin-overview-split,
+  .admin-announce-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .admin-main {
+    padding: 1rem 0.85rem 2.5rem;
+  }
+  .admin-hero-title {
+    font-size: 1.35rem;
+  }
+}

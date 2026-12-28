@@ -38,7 +38,7 @@ export function getStaticPaths() {
               <input
                 name="identifier"
                 type="email"
-                autocomplete="username"
+                autocomplete="username webauthn"
                 placeholder="you@example.com"
                 required
               />
@@ -117,6 +117,34 @@ export function getStaticPaths() {
               登录
             </button>
           </form>
+
+          <div class="login-passkey-wrap" data-role="passkey-wrap">
+            <div class="login-divider">
+              <span>或</span>
+            </div>
+            <button
+              type="button"
+              class="passkey-login-btn"
+              data-role="passkey-login"
+            >
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <circle cx="7.5" cy="15.5" r="4.5" />
+                <path d="m21 2-9.6 9.6" />
+                <path d="m15.5 7.5 3 3L22 7l-3-3" />
+              </svg>
+              <span>使用通行密钥登录</span>
+            </button>
+          </div>
 
           <div class="login-links">
             <button type="button" data-role="use-forgot">

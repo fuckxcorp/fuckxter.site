@@ -1,14 +1,22 @@
 import { loginOrRegister } from "../accounts/accounts";
 import {
+  beginPasskeyAuthentication,
+  finishPasskeyAuthentication,
+} from "../accounts/passkey";
+import {
   confirmPasswordReset,
   requestPasswordReset,
 } from "../accounts/password-reset";
 import {
   accountFromRow,
+  clearAdminReturnCookie,
+  clearImpersonationState,
   clearSessionCookie,
   createSession,
   deleteSession,
+  getImpersonationInfo,
   getOptionalUser,
+  stopImpersonation,
 } from "../accounts/security";
 import { json, readJson } from "../shared/http";
 import { enqueueJob } from "../shared/jobs";
@@ -62,15 +70,71 @@ export const authRoutes: RouteHandler = async ({
     return null;
   }
 
+  if (parts.length === 4 && parts[2] === "passkey" && method === "POST") {
+    if (parts[3] === "options") {
+      const body = await readJson<{ identifier?: string }>(request).catch(
+        () => ({ identifier: "" }),
+      );
+      return json(
+        {
+          options: await beginPasskeyAuthentication(
+            request,
+            env,
+            body.identifier,
+          ),
+        },
+        request,
+        env,
+      );
+    }
+    if (parts[3] === "verify") {
+      const body = await readJson<{
+        id?: unknown;
+        rawId?: unknown;
+        response?: {
+          clientDataJSON?: unknown;
+          authenticatorData?: unknown;
+          signature?: unknown;
+        };
+      }>(request);
+      const result = await finishPasskeyAuthentication(request, env, body);
+      const response = json(
+        { account: result.account, restored: false },
+        request,
+        env,
+      );
+      return withCookie(
+        response,
+        await createSession(env, result.userId, request),
+      );
+    }
+    return null;
+  }
+
+  if (
+    parts.length === 4 &&
+    parts[2] === "impersonate" &&
+    parts[3] === "stop" &&
+    method === "POST"
+  ) {
+    const result = await stopImpersonation(request, env);
+    const response = json({ account: result.account }, request, env);
+    return withCookie(
+      withCookie(response, result.sessionCookie),
+      result.clearReturnCookie,
+    );
+  }
+
   if (parts.length !== 3) return null;
 
   if (parts[2] === "me" && method === "GET") {
     const user = await getOptionalUser(request, env);
-    return json(
-      { account: user ? await accountFromRow(env, user) : null },
-      request,
-      env,
-    );
+    if (!user) return json({ account: null }, request, env);
+    const [account, impersonating] = await Promise.all([
+      accountFromRow(env, user),
+      getImpersonationInfo(request, env),
+    ]);
+    return json({ account: { ...account, impersonating } }, request, env);
   }
 
   if ((parts[2] === "login" || parts[2] === "register") && method === "POST") {
@@ -109,9 +173,15 @@ export const authRoutes: RouteHandler = async ({
   }
 
   if (parts[2] === "logout" && method === "POST") {
-    await deleteSession(request, env);
+    await Promise.all([
+      deleteSession(request, env),
+      clearImpersonationState(request, env),
+    ]);
     const response = json({ ok: true }, request, env);
-    return withCookie(response, clearSessionCookie(request));
+    return withCookie(
+      withCookie(response, clearSessionCookie(request)),
+      clearAdminReturnCookie(request),
+    );
   }
 
   return null;

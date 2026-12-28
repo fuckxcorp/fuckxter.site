@@ -150,7 +150,9 @@ try {
       import { focusLogoOnLoad } from "../lib/ui/logo-focus";
       import { installImageFocus } from "../lib/ui/image-focus";
       import { installMediaViewer } from "../lib/ui/media-viewer";
+      import { installScrollTracker } from "../lib/ui/scroll-restore";
       installI18n();
+      installScrollTracker();
       focusLogoOnLoad();
       installImageFocus();
       installMediaViewer();

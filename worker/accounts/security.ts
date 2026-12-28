@@ -5,7 +5,16 @@ import type { Env, SessionUserRow, UserRow } from "../shared/platform";
 import { buildAvatarUrl, buildHeaderUrl, headerExists } from "./avatar";
 
 const SESSION_COOKIE = "fk_session";
+const ADMIN_RETURN_COOKIE = "fk_admin_return";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30;
+const IMPERSONATE_TTL_SECONDS = 60 * 60 * 2;
+
+interface ImpersonationRecord {
+  adminId: string;
+  adminHandle: string;
+  adminName: string;
+  targetId: string;
+}
 
 function parseCookies(header: string | null): Map<string, string> {
   const cookies = new Map<string, string>();
@@ -22,20 +31,26 @@ function sessionCookie(
   request: Request,
   token: string,
   maxAge = SESSION_TTL_SECONDS,
+  name = SESSION_COOKIE,
 ): string {
   const isSecure = new URL(request.url).protocol === "https:";
   const secure = isSecure ? "; Secure" : "";
-  return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
+  return `${name}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure}`;
 }
 
 export function clearSessionCookie(request: Request): string {
-  return sessionCookie(request, "", 0);
+  return sessionCookie(request, "", 0, SESSION_COOKIE);
+}
+
+export function clearAdminReturnCookie(request: Request): string {
+  return sessionCookie(request, "", 0, ADMIN_RETURN_COOKIE);
 }
 
 export async function createSession(
   env: Env,
   userId: string,
   request: Request,
+  ttlSeconds = SESSION_TTL_SECONDS,
 ): Promise<string> {
   const token = randomToken();
   const tokenHash = await sha256(token);
@@ -44,9 +59,160 @@ export async function createSession(
     `INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at)
      VALUES (?, ?, ?, ?, ?)`,
   )
-    .bind(randomID(), userId, tokenHash, now + SESSION_TTL_SECONDS * 1000, now)
+    .bind(randomID(), userId, tokenHash, now + ttlSeconds * 1000, now)
     .run();
-  return sessionCookie(request, token);
+  return sessionCookie(request, token, ttlSeconds, SESSION_COOKIE);
+}
+
+export async function getImpersonationInfo(
+  request: Request,
+  env: Env,
+): Promise<{ adminHandle: string; adminName: string } | null> {
+  const token = parseCookies(request.headers.get("Cookie")).get(
+    ADMIN_RETURN_COOKIE,
+  );
+  if (!token) return null;
+  const raw = await env.KV.get(`impersonate:${token}`);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as ImpersonationRecord;
+    if (!parsed.adminId || !parsed.adminHandle) return null;
+    return {
+      adminHandle: parsed.adminHandle,
+      adminName: parsed.adminName || parsed.adminHandle,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function clearImpersonationState(
+  request: Request,
+  env: Env,
+): Promise<void> {
+  const token = parseCookies(request.headers.get("Cookie")).get(
+    ADMIN_RETURN_COOKIE,
+  );
+  if (!token) return;
+  await env.KV.delete(`impersonate:${token}`);
+}
+
+export async function startImpersonation(
+  request: Request,
+  env: Env,
+  admin: SessionUserRow,
+  targetUserId: string,
+): Promise<{
+  sessionCookie: string;
+  returnCookie: string;
+  target: { id: string; handle: string; name: string };
+}> {
+  if (targetUserId === admin.id) {
+    throw new HttpError(400, "CANNOT_IMPERSONATE_SELF", "无需模拟自己的账号。");
+  }
+  const target = await env.DB.prepare(
+    "SELECT id, handle, name, deleted_at, suspended_at FROM users WHERE id = ?",
+  )
+    .bind(targetUserId)
+    .first<{
+      id: string;
+      handle: string;
+      name: string;
+      deleted_at: string | null;
+      suspended_at: string | null;
+    }>();
+  if (!target || target.deleted_at) {
+    throw new HttpError(404, "USER_NOT_FOUND", "目标用户不存在。");
+  }
+  if (target.suspended_at) {
+    throw new HttpError(
+      400,
+      "USER_SUSPENDED",
+      "目标账号当前处于停用状态，无法模拟登录。请先恢复正常状态。",
+    );
+  }
+
+  const returnToken = randomToken();
+  await env.KV.put(
+    `impersonate:${returnToken}`,
+    JSON.stringify({
+      adminId: admin.id,
+      adminHandle: admin.handle,
+      adminName: admin.name,
+      targetId: target.id,
+    } satisfies ImpersonationRecord),
+    { expirationTtl: IMPERSONATE_TTL_SECONDS },
+  );
+
+  const nextSessionCookie = await createSession(
+    env,
+    target.id,
+    request,
+    IMPERSONATE_TTL_SECONDS,
+  );
+  const returnCookie = sessionCookie(
+    request,
+    returnToken,
+    IMPERSONATE_TTL_SECONDS,
+    ADMIN_RETURN_COOKIE,
+  );
+  return {
+    sessionCookie: nextSessionCookie,
+    returnCookie,
+    target: { id: target.id, handle: target.handle, name: target.name },
+  };
+}
+
+export async function stopImpersonation(
+  request: Request,
+  env: Env,
+): Promise<{
+  account: Account;
+  sessionCookie: string;
+  clearReturnCookie: string;
+}> {
+  const token = parseCookies(request.headers.get("Cookie")).get(
+    ADMIN_RETURN_COOKIE,
+  );
+  if (!token) {
+    throw new HttpError(400, "NOT_IMPERSONATING", "当前未处于模拟登录状态。");
+  }
+  const raw = await env.KV.get(`impersonate:${token}`);
+  await env.KV.delete(`impersonate:${token}`);
+  if (!raw) {
+    throw new HttpError(
+      401,
+      "IMPERSONATE_EXPIRED",
+      "模拟会话已过期，请重新登录。",
+    );
+  }
+  let record: ImpersonationRecord;
+  try {
+    record = JSON.parse(raw) as ImpersonationRecord;
+  } catch {
+    throw new HttpError(401, "IMPERSONATE_EXPIRED", "模拟会话记录无效。");
+  }
+
+  const admin = await env.DB.prepare("SELECT * FROM users WHERE id = ?")
+    .bind(record.adminId)
+    .first<UserRow>();
+  if (
+    !admin ||
+    admin.deleted_at ||
+    admin.suspended_at ||
+    admin.role !== "admin"
+  ) {
+    throw new HttpError(403, "ADMIN_UNAVAILABLE", "原管理员账号不可用。");
+  }
+
+  await deleteSession(request, env);
+  const nextSessionCookie = await createSession(env, admin.id, request);
+  const account = await accountFromRow(env, admin);
+  return {
+    account,
+    sessionCookie: nextSessionCookie,
+    clearReturnCookie: clearAdminReturnCookie(request),
+  };
 }
 
 export async function deleteSession(request: Request, env: Env): Promise<void> {
@@ -67,7 +233,10 @@ export async function getOptionalUser(
     `SELECT u.*, s.id AS session_id
      FROM sessions s
      JOIN users u ON u.id = s.user_id
-     WHERE s.token_hash = ? AND s.expires_at > ? AND u.deleted_at IS NULL`,
+     WHERE s.token_hash = ?
+       AND s.expires_at > ?
+       AND u.deleted_at IS NULL
+       AND u.suspended_at IS NULL`,
   )
     .bind(await sha256(token), Date.now())
     .first<SessionUserRow>();
@@ -79,6 +248,17 @@ export async function requireUser(
 ): Promise<SessionUserRow> {
   const user = await getOptionalUser(request, env);
   if (!user) throw new HttpError(401, "UNAUTHORIZED", "请先登录。");
+  return user;
+}
+
+export async function requireAdmin(
+  request: Request,
+  env: Env,
+): Promise<SessionUserRow> {
+  const user = await requireUser(request, env);
+  if (user.role !== "admin") {
+    throw new HttpError(403, "FORBIDDEN", "需要管理员权限。");
+  }
   return user;
 }
 
@@ -99,6 +279,7 @@ export async function accountFromRow(
   ]);
   return {
     id: row.id,
+    role: row.role === "admin" ? "admin" : "user",
     profile: {
       name: row.name,
       handle: row.handle,

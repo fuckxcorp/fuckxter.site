@@ -446,6 +446,37 @@ const sectionTitles: Record<SettingsSection, string> = {
             </div>
 
             <div class="security-forms security-advanced">
+              <div class="fieldset" data-role="passkey-section">
+                <p class="fieldset-title">通行密钥（Passkey）</p>
+                <p class="form-hint">
+                  使用 macOS Touch ID / iCloud 钥匙串、iOS 面容 ID、Windows
+                  Hello、Android 或硬件安全密钥一键免密登录。
+                </p>
+                <div class="passkey-create-row">
+                  <input
+                    type="text"
+                    class="passkey-name-input"
+                    data-role="passkey-name"
+                    maxlength="60"
+                    placeholder="设备名称（如 Mac · Touch ID）"
+                    autocomplete="off"
+                  />
+                  <button
+                    type="button"
+                    class="primary-btn"
+                    data-role="passkey-add"
+                  >
+                    绑定通行密钥
+                  </button>
+                </div>
+                <p
+                  class="form-status"
+                  data-role="passkey-status"
+                  aria-live="polite"
+                />
+                <div class="passkey-list" data-role="passkey-list"></div>
+              </div>
+
               <div class="fieldset">
                 <p class="fieldset-title">两步验证（2FA）</p>
                 <p class="form-hint" data-role="tfa-status" />

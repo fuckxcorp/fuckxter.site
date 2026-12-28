@@ -13,6 +13,12 @@ import {
   statusRow,
   showToast,
 } from "../ui/dom";
+import {
+  capturePostAnchor,
+  consumeBackSnapshot,
+  restoreListScroll,
+  saveListSnapshot,
+} from "../ui/scroll-restore";
 
 onPageReady(() => {
   const root = document.querySelector<HTMLElement>("[data-history]");
@@ -177,12 +183,28 @@ onPageReady(() => {
     activeQuery = "";
     render();
   });
+  let savedForLeave = false;
+  const rememberHistoryPosition = (postId?: string) => {
+    savedForLeave = true;
+    saveListSnapshot(capturePostAnchor(list, postId));
+  };
   list.addEventListener("click", (event) => {
     const target = event.target as HTMLElement;
+    const openLink = target.closest<HTMLAnchorElement>(".history-open");
+    if (openLink) {
+      rememberHistoryPosition(
+        openLink.closest<HTMLElement>(".post")?.dataset.postId,
+      );
+      return;
+    }
     if (target.closest("a, button, .media-list")) return;
     if (window.getSelection()?.toString()) return;
-    const path = target.closest<HTMLElement>(".post")?.dataset.path;
-    if (path) void navigate(path);
+    const article = target.closest<HTMLElement>(".post");
+    const path = article?.dataset.path;
+    if (path) {
+      rememberHistoryPosition(article.dataset.postId);
+      void navigate(path);
+    }
   });
 
   root
@@ -203,6 +225,7 @@ onPageReady(() => {
   document.addEventListener(
     "astro:before-swap",
     () => {
+      if (!savedForLeave) rememberHistoryPosition();
       seq++;
       observer?.disconnect();
       disposePostMedia(list);
@@ -210,7 +233,10 @@ onPageReady(() => {
     },
     { once: true },
   );
+  const backSnapshot = consumeBackSnapshot();
   void hydrateSession().then(() => {
-    if (root.isConnected) render();
+    if (!root.isConnected) return;
+    render();
+    if (backSnapshot) restoreListScroll(list, backSnapshot);
   });
 });

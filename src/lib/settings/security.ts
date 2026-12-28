@@ -1,12 +1,16 @@
 import { requestSecurityProof } from "./security-proof";
-import { confirmTranslated, t } from "../i18n";
+import { confirmTranslated, getLocale, t } from "../i18n";
 import {
   beginTwoFactor,
   changeEmail,
   changePassword,
   confirmTwoFactor,
   deleteAccount,
+  deletePasskey,
   generateRecoveryCodes,
+  listPasskeys,
+  registerPasskey,
+  renamePasskey,
   setDmPolicy,
 } from "../accounts/auth";
 import {
@@ -15,7 +19,8 @@ import {
   type SettingsContext,
 } from "./shared";
 import { isValidEmail } from "../core/validation";
-import type { DmPolicy } from "../core/types";
+import { defaultPasskeyName, isPasskeySupported } from "../core/webauthn";
+import type { DmPolicy, PasskeyItem } from "../core/types";
 
 export function mountSecuritySettings(
   root: HTMLElement,
@@ -392,6 +397,195 @@ export function mountSecuritySettings(
       );
     }
   });
+
+  const passkeySection = root.querySelector<HTMLElement>(
+    "[data-role=passkey-section]",
+  );
+  const passkeyNameInput = root.querySelector<HTMLInputElement>(
+    "[data-role=passkey-name]",
+  );
+  const passkeyAddBtn = root.querySelector<HTMLButtonElement>(
+    "[data-role=passkey-add]",
+  );
+  const passkeyStatus = root.querySelector<HTMLElement>(
+    "[data-role=passkey-status]",
+  );
+  const passkeyList = root.querySelector<HTMLElement>(
+    "[data-role=passkey-list]",
+  );
+
+  const formatPasskeyDate = (iso: string): string => {
+    try {
+      return new Date(iso).toLocaleDateString(getLocale(), {
+        year: "numeric",
+        month: "short",
+        day: "numeric",
+      });
+    } catch {
+      return iso.slice(0, 10);
+    }
+  };
+
+  const transportLabel = (transports: string[]): string => {
+    if (transports.includes("internal") && transports.includes("hybrid")) {
+      return t("本机生物识别 / 云同步");
+    }
+    if (transports.includes("internal")) return t("本机生物识别");
+    if (transports.includes("hybrid")) return t("跨设备通行密钥");
+    if (
+      transports.includes("usb") ||
+      transports.includes("nfc") ||
+      transports.includes("ble")
+    ) {
+      return t("安全密钥");
+    }
+    return t("通行密钥");
+  };
+
+  const renderPasskeyList = (items: PasskeyItem[]) => {
+    if (!passkeyList) return;
+    if (items.length === 0) {
+      const empty = document.createElement("p");
+      empty.className = "passkey-empty";
+      empty.textContent = t(
+        "暂未绑定通行密钥。绑定后可在登录页直接一键免密登录。",
+      );
+      passkeyList.replaceChildren(empty);
+      return;
+    }
+
+    passkeyList.replaceChildren(
+      ...items.map((item) => {
+        const row = document.createElement("div");
+        row.className = "passkey-item";
+
+        const info = document.createElement("div");
+        info.className = "passkey-item-info";
+
+        const head = document.createElement("div");
+        head.className = "passkey-item-head";
+        const nameEl = document.createElement("strong");
+        nameEl.className = "passkey-item-name";
+        nameEl.textContent = item.name;
+        const badge = document.createElement("span");
+        badge.className = "passkey-item-badge";
+        badge.textContent = transportLabel(item.transports);
+        head.append(nameEl, badge);
+
+        const meta = document.createElement("span");
+        meta.className = "passkey-item-meta";
+        const createdText = `${t("添加于")} ${formatPasskeyDate(item.createdAt)}`;
+        const usedText = item.lastUsedAt
+          ? ` · ${t("最近使用")} ${formatPasskeyDate(item.lastUsedAt)}`
+          : ` · ${t("尚未使用")}`;
+        meta.textContent = `${createdText}${usedText}`;
+
+        info.append(head, meta);
+
+        const actions = document.createElement("div");
+        actions.className = "passkey-item-actions";
+
+        const renameBtn = document.createElement("button");
+        renameBtn.type = "button";
+        renameBtn.className = "passkey-mini-btn";
+        renameBtn.textContent = t("重命名");
+        renameBtn.addEventListener("click", async () => {
+          const nextName = window.prompt(t("输入新的设备名称"), item.name);
+          if (nextName === null) return;
+          const clean = nextName.trim();
+          if (!clean || clean === item.name) return;
+          renameBtn.disabled = true;
+          try {
+            await renamePasskey(item.id, clean);
+            setStatus(passkeyStatus, "已更新通行密钥名称 ✓");
+            await loadPasskeys();
+          } catch (error) {
+            setStatus(
+              passkeyStatus,
+              error instanceof Error ? error.message : "重命名失败",
+            );
+          } finally {
+            renameBtn.disabled = false;
+          }
+        });
+
+        const deleteBtn = document.createElement("button");
+        deleteBtn.type = "button";
+        deleteBtn.className = "passkey-mini-btn is-danger";
+        deleteBtn.textContent = t("移除");
+        deleteBtn.addEventListener("click", async () => {
+          if (
+            !confirmTranslated(
+              `确定移除通行密钥「${item.name}」吗？移除后该设备将无法用于免密登录。`,
+            )
+          ) {
+            return;
+          }
+          deleteBtn.disabled = true;
+          try {
+            await deletePasskey(item.id);
+            setStatus(passkeyStatus, "已移除通行密钥 ✓");
+            await loadPasskeys();
+          } catch (error) {
+            deleteBtn.disabled = false;
+            setStatus(
+              passkeyStatus,
+              error instanceof Error ? error.message : "移除失败",
+            );
+          }
+        });
+
+        actions.append(renameBtn, deleteBtn);
+        row.append(info, actions);
+        return row;
+      }),
+    );
+  };
+
+  const loadPasskeys = async () => {
+    if (!passkeyList) return;
+    try {
+      const items = await listPasskeys();
+      renderPasskeyList(items);
+    } catch (error) {
+      setStatus(
+        passkeyStatus,
+        error instanceof Error ? error.message : "加载通行密钥失败",
+      );
+    }
+  };
+
+  if (passkeySection && passkeyNameInput && passkeyAddBtn) {
+    passkeyNameInput.value = defaultPasskeyName();
+    if (!isPasskeySupported()) {
+      passkeyAddBtn.disabled = true;
+      setStatus(
+        passkeyStatus,
+        "当前浏览器或环境暂不支持通行密钥（请使用 HTTPS 或现代浏览器）。",
+      );
+    } else {
+      passkeyAddBtn.addEventListener("click", async () => {
+        passkeyAddBtn.disabled = true;
+        setStatus(passkeyStatus, "请在系统弹窗中完成生物识别或安全密钥验证…");
+        try {
+          const name = passkeyNameInput.value.trim() || defaultPasskeyName();
+          await registerPasskey(name);
+          setStatus(passkeyStatus, "通行密钥绑定成功 ✓");
+          passkeyNameInput.value = defaultPasskeyName();
+          await loadPasskeys();
+          setTimeout(() => setStatus(passkeyStatus, ""), 2400);
+        } catch (error) {
+          setStatus(
+            passkeyStatus,
+            error instanceof Error ? error.message : "绑定通行密钥失败",
+          );
+        } finally {
+          passkeyAddBtn.disabled = false;
+        }
+      });
+    }
+    void loadPasskeys();
+  }
 
   fillEmailHint();
   renderTfa();

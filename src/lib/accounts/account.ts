@@ -6,7 +6,7 @@ import {
   type Language,
 } from "../i18n";
 import { navigate } from "astro:transitions/client";
-import { getAccount, signOut, type Account } from "./auth";
+import { getAccount, signOut, stopImpersonation, type Account } from "./auth";
 import { getUnreadCounts } from "../api";
 import {
   avatarGradient,
@@ -78,6 +78,9 @@ export function mountAccountControls(
   const messageMenuBadge = accountMenu.querySelector<HTMLElement>(
     "[data-role=message-menu-badge]",
   )!;
+  const adminMenuItem = accountMenu.querySelector<HTMLElement>(
+    "[data-role=admin-menu-item]",
+  );
   const languageTrigger = accountMenu.querySelector<HTMLButtonElement>(
     "[data-account-open=language]",
   )!;
@@ -171,6 +174,7 @@ export function mountAccountControls(
       authItems.hidden = true;
       userItems.hidden = false;
       signoutItems.hidden = false;
+      if (adminMenuItem) adminMenuItem.hidden = account.role !== "admin";
       accountBtn.setAttribute("aria-label", t("账号菜单"));
       accountBtn.title = t("账号菜单");
     } else {
@@ -182,11 +186,67 @@ export function mountAccountControls(
       authItems.hidden = false;
       userItems.hidden = true;
       signoutItems.hidden = true;
+      if (adminMenuItem) adminMenuItem.hidden = true;
       accountBtn.setAttribute("aria-label", t("登录或注册"));
       accountBtn.title = t("登录或注册");
     }
+    syncImpersonateBanner(account);
     options.onAccountChange();
     syncLanguageMenu();
+  };
+
+  const syncImpersonateBanner = (current: Account | null) => {
+    const existing = document.querySelector<HTMLElement>(
+      "[data-role=impersonate-banner]",
+    );
+    if (!current?.impersonating) {
+      existing?.remove();
+      return;
+    }
+    let banner = existing;
+    if (!banner) {
+      banner = document.createElement("div");
+      banner.className = "impersonate-banner";
+      banner.dataset.role = "impersonate-banner";
+      banner.setAttribute("role", "status");
+
+      const text = document.createElement("span");
+      text.className = "impersonate-banner-text";
+      text.dataset.role = "impersonate-text";
+
+      const returnBtn = document.createElement("button");
+      returnBtn.type = "button";
+      returnBtn.className = "impersonate-return-btn";
+      returnBtn.dataset.role = "impersonate-return";
+      returnBtn.addEventListener("click", async () => {
+        returnBtn.disabled = true;
+        returnBtn.textContent = t("正在切回…");
+        try {
+          await stopImpersonation();
+          banner?.remove();
+          location.href = "/admin";
+        } catch {
+          returnBtn.disabled = false;
+          returnBtn.textContent = t("切回管理员");
+        }
+      });
+
+      banner.append(text, returnBtn);
+      document.body.append(banner);
+    }
+
+    const textEl = banner.querySelector<HTMLElement>(
+      "[data-role=impersonate-text]",
+    );
+    const btnEl = banner.querySelector<HTMLButtonElement>(
+      "[data-role=impersonate-return]",
+    );
+    if (textEl) {
+      textEl.textContent = `${t("正在模拟")} @${current.profile.handle} ${t("视角")}`;
+    }
+    if (btnEl && !btnEl.disabled) {
+      btnEl.textContent = `${t("切回管理员")} (@${current.impersonating.adminHandle})`;
+    }
   };
 
   const motion = mountAccountMotion(accountMenu, accountBtn);
@@ -309,6 +369,12 @@ export function mountAccountControls(
       } else if (open.dataset.accountOpen === "saved" && account) {
         closeAccountMenu();
         navigate("/saved");
+      } else if (
+        open.dataset.accountOpen === "admin" &&
+        account?.role === "admin"
+      ) {
+        closeAccountMenu();
+        navigate("/admin");
       } else if (open.dataset.accountOpen === "personalization") {
         closeAccountMenu();
         navigate("/settings/personalization");

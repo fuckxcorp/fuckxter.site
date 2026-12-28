@@ -6,7 +6,11 @@ import {
   draftKey,
 } from "./draft";
 import { preloadPost, preloadUser } from "./post-request";
-import { emitLocalPostStats, subscribePostStats } from "./live-stats";
+import {
+  emitLocalPostStats,
+  fetchPostStats,
+  subscribePostStats,
+} from "./live-stats";
 import { confirmTranslated, t } from "../i18n";
 import { navigate } from "astro:transitions/client";
 import {
@@ -52,6 +56,13 @@ import {
   openVideoCompressor,
   prepareMediaFilesForUpload,
 } from "../ui/video-compressor";
+import {
+  capturePostAnchor,
+  consumeBackSnapshot,
+  restoreListScroll,
+  saveListSnapshot,
+  type ListViewSnapshot,
+} from "../ui/scroll-restore";
 import type {
   FeedTab,
   Post,
@@ -1096,9 +1107,28 @@ export function mountFeed(container: HTMLElement): FeedControls {
 
   let timelineRequest: AbortController | null = null;
   let openingPost = false;
+  let savedSnapshotForLeave = false;
+  const currentLoadedPosts = (): Post[] =>
+    orderedPosts
+      .map((node) =>
+        node.dataset.postId ? postsById.get(node.dataset.postId) : undefined,
+      )
+      .filter((item): item is Post => Boolean(item));
+  const rememberFeedPosition = (postId?: string) => {
+    if (state.search !== null || !orderedPosts.length) return;
+    savedSnapshotForLeave = true;
+    saveListSnapshot({
+      ...capturePostAnchor(feed, postId),
+      tab: state.tab,
+      posts: currentLoadedPosts(),
+      nextCursor: state.cursor,
+      done: state.done,
+    });
+  };
   const openPost = async (post: Post) => {
     if (openingPost || disposed) return;
     openingPost = true;
+    rememberFeedPosition(post.id);
     const seq = ++state.seq;
     timelineRequest?.abort();
     state.loading = false;
@@ -1119,6 +1149,7 @@ export function mountFeed(container: HTMLElement): FeedControls {
     }
   };
 
+  let pendingScrollRestore: ListViewSnapshot | null = null;
   const loadPage = async (replace: boolean, transition = false) => {
     if (state.search !== null || (openingPost && !replace)) return;
     if (replace) openingPost = false;
@@ -1181,7 +1212,13 @@ export function mountFeed(container: HTMLElement): FeedControls {
         paintedFromCache = true;
         cachedSig = feedSignature(cached.posts);
         dismissHomeSplash();
-        cacheEnter = animatePosts(true, false, orderedPosts);
+        if (pendingScrollRestore) {
+          const snap = pendingScrollRestore;
+          pendingScrollRestore = null;
+          restoreListScroll(feed, snap);
+        } else {
+          cacheEnter = animatePosts(true, false, orderedPosts);
+        }
       }
 
       const page = await timelinePromise;
@@ -1226,7 +1263,13 @@ export function mountFeed(container: HTMLElement): FeedControls {
       renderedCursor = state.cursor;
       renderedDone = state.done;
       if (!paintedFromCache) {
-        await animatePosts(true, false, orderedPosts.slice(previousCount));
+        if (pendingScrollRestore) {
+          const snap = pendingScrollRestore;
+          pendingScrollRestore = null;
+          restoreListScroll(feed, snap);
+        } else {
+          await animatePosts(true, false, orderedPosts.slice(previousCount));
+        }
       }
       if (seq !== state.seq) return;
       if (state.done && orderedPosts.length === 0) {
@@ -1696,6 +1739,7 @@ export function mountFeed(container: HTMLElement): FeedControls {
         requestAuthentication();
         return;
       }
+      rememberFeedPosition(post.id);
       preloadPost(post);
       void navigate(`${postPath(post)}#reply`);
       return;
@@ -1972,16 +2016,55 @@ export function mountFeed(container: HTMLElement): FeedControls {
   });
 
   const initialQuery = new URL(location.href).searchParams.get("q")?.trim();
+  const backSnapshot = !initialQuery ? consumeBackSnapshot() : null;
   if (initialQuery) {
     searchInput.value = initialQuery;
     void doSearch(initialQuery);
+  } else if (
+    backSnapshot &&
+    (!backSnapshot.tab || backSnapshot.tab === state.tab) &&
+    backSnapshot.posts?.length
+  ) {
+    // 從帖子返回時直接還原離開前的完整已載入列表與原帖視窗錨點，不重回頂部
+    resetFeed();
+    addPosts(backSnapshot.posts);
+    state.cursor = backSnapshot.nextCursor ?? null;
+    state.done = Boolean(backSnapshot.done);
+    renderedTab = state.tab;
+    renderedCursor = state.cursor;
+    renderedDone = state.done;
+    setSentinelBusy(false);
+    if (state.done && !feed.querySelector(".status")) {
+      feed.append(statusRow("你已看完全部内容"));
+    }
+    dismissHomeSplash();
+    restoreListScroll(feed, backSnapshot);
+    // 背景靜默刷新互動數字，不重排列表也不打斷閱讀位置
+    void fetchPostStats(backSnapshot.posts.map((item) => item.id)).then(
+      (stats) => {
+        if (disposed) return;
+        for (const [postId, entry] of Object.entries(stats)) {
+          applyLiveStats({
+            postId,
+            likes: entry.likes,
+            replies: entry.replies,
+            reposts: entry.reposts,
+            views: entry.views,
+          });
+        }
+      },
+    );
   } else {
+    if (backSnapshot && (!backSnapshot.tab || backSnapshot.tab === state.tab)) {
+      pendingScrollRestore = backSnapshot;
+    }
     void loadPage(true);
   }
 
   return {
     syncUser: syncComposerUser,
     dispose: () => {
+      if (!savedSnapshotForLeave) rememberFeedPosition();
       disposed = true;
       state.seq += 1;
       timelineRequest?.abort();
