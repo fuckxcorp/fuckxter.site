@@ -1,0 +1,392 @@
+---
+import "../../styles/help.css";
+import Layout from "../../layouts/Layout.astro";
+import Header from "../../components/Header.astro";
+import { getLocaleStaticPaths } from "../../lib/i18n/server";
+
+export function getStaticPaths() {
+  return getLocaleStaticPaths();
+}
+---
+
+<Layout title="帮助中心">
+  <div class="app help-page" data-help>
+    <Header search />
+    <main class="help-main">
+      <header class="help-hero">
+        <div class="help-hero-copy">
+          <h1 class="help-hero-title">
+            <span>帮助中心</span>
+            <span class="help-badge-pill">DOCS</span>
+          </h1>
+          <p class="help-hero-sub">
+            FXTeR 使用指南、影音与漫画分镜说明、通行密钥安全配置与常见问题解答
+          </p>
+        </div>
+        <div class="help-search-wrap">
+          <input
+            type="search"
+            class="help-search-input"
+            data-role="help-filter"
+            placeholder="在帮助文档中搜索关键词（如：通行密钥、视频压缩、S3）"
+            autocomplete="off"
+          />
+        </div>
+      </header>
+
+      <div class="help-layout">
+        <aside class="help-sidebar" aria-label="帮助目录">
+          <nav class="help-toc" data-role="help-toc">
+            <a class="help-toc-link is-active" href="#getting-started">
+              <span>快速上手</span>
+            </a>
+            <a class="help-toc-link" href="#posting-media">
+              <span>发帖与漫画分镜</span>
+            </a>
+            <a class="help-toc-link" href="#video-compressor">
+              <span>视频与 GIF 压缩</span>
+            </a>
+            <a class="help-toc-link" href="#security-passkey">
+              <span>通行密钥与安全</span>
+            </a>
+            <a class="help-toc-link" href="#navigation-privacy">
+              <span>私信与检索技巧</span>
+            </a>
+            <a class="help-toc-link" href="#custom-s3">
+              <span>自定义 S3 存储</span>
+            </a>
+            <a class="help-toc-link" href="#shortcuts-faq">
+              <span>快捷键与常见问题</span>
+            </a>
+          </nav>
+
+          <div class="help-quick-card">
+            <p class="help-quick-title">常用入口</p>
+            <div class="help-quick-links">
+              <a class="help-btn is-primary" href="/settings/security">
+                <span>账号安全设置</span>
+              </a>
+              <a class="help-btn" href="/settings/personalization">
+                <span>外观与个性化</span>
+              </a>
+              <a class="help-btn" href="/settings/storage">
+                <span>对象存储配置</span>
+              </a>
+            </div>
+          </div>
+        </aside>
+
+        <div class="help-content" data-role="help-sections">
+          <!-- 快速上手 -->
+          <section
+            id="getting-started"
+            class="help-card"
+            data-help-card
+            data-keywords="注册 登录 头像 头图 个人资料 语言 浅色 深色 主题 个性化"
+          >
+            <div class="help-card-head">
+              <span class="help-step-pill">01</span>
+              <h2>快速上手</h2>
+            </div>
+            <p class="help-lead">
+              FXTeR
+              是一个轻量、克制、无算法强推信息茧房的社交时间线平台，所有核心功能开箱即用。
+            </p>
+            <div class="help-grid">
+              <div class="help-item">
+                <h3>一键注册与登录</h3>
+                <p>
+                  前往 <a href="/login">登录页</a>{" "}
+                  输入邮箱和密码即可登录；尚未注册的邮箱会自动创建新账号。绑定通行密钥后，可直接使用
+                  Touch ID / Face ID / Windows Hello 免密进入。
+                </p>
+              </div>
+              <div class="help-item">
+                <h3>定制个人主页</h3>
+                <p>
+                  在 <a href="/settings/profile">个人资料</a>{" "}
+                  中可上传圆形裁切头像与 5:1 羽化渐变头图，并随时修改昵称、
+                  <code>@handle</code>、地区与个人简介。
+                </p>
+              </div>
+              <div class="help-item">
+                <h3>外观与多语言</h3>
+                <p>
+                  点击右上角头像抽屉即可切换界面语言（简体中文、繁體中文、English、日本語、한국어、Español、Tiếng
+                  Việt），或在 <a href="/settings/personalization">个性化</a>{" "}
+                  中切换浅色／深色模式与列数布局。
+                </p>
+              </div>
+              <div class="help-item">
+                <h3>浏览记忆与无痛返回</h3>
+                <p>
+                  在首页、个人主页或浏览历史中点开帖子详情后再返回，页面会自动还原多页加载进度并精确回到原帖位置，不会跳回顶部。
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <!-- 发帖与漫画分镜 -->
+          <section
+            id="posting-media"
+            class="help-card"
+            data-help-card
+            data-keywords="发帖 帖子 漫画 分镜 九宫格 图片 可见性 私密 互关 转发 引用 实时 点赞"
+          >
+            <div class="help-card-head">
+              <span class="help-step-pill">02</span>
+              <h2>发帖、漫画分镜与互动</h2>
+            </div>
+            <ul class="help-list">
+              <li>
+                <strong>多图斜切漫画分镜：</strong>每条帖子最多支持附带{" "}
+                <strong>9 份</strong>媒体（图片、GIF
+                与视频自由混排），每条回复最多 <strong>4 份</strong>
+                。在帖子详情与个人主页中，超过 2
+                张媒体会自动排布为专属的斜切漫画分镜格（3～9 图全覆盖）。
+              </li>
+              <li>
+                <strong>无损缩放与平滑灯箱：</strong>
+                点击任意图片或视频会以非线性动画展开至全屏灯箱，左右切换不同比例图片时容器自动平滑过渡；GIF
+                动图在首页与详情页均原生播放。
+              </li>
+              <li>
+                <strong>三档可见性控制：</strong>发帖和编辑时可随时指定为
+                <strong>公开可见</strong>、<strong>仅互关可见</strong>或
+                <strong>私密贴</strong>（仅自己可见）。
+              </li>
+              <li>
+                <strong>实时互动计数：</strong>
+                首页与帖子详情的点赞、转发、回帖数字通过 WebSocket
+                实时同步，变动时伴随非线性翻滚与动态模糊动效。
+              </li>
+            </ul>
+          </section>
+
+          <!-- 视频与 GIF 压缩 -->
+          <section
+            id="video-compressor"
+            class="help-card"
+            data-help-card
+            data-keywords="视频 gif 上传 压缩 30mb mp4 webm mov 清晰度 音频 静音"
+          >
+            <div class="help-card-head">
+              <span class="help-step-pill">03</span>
+              <h2>视频、GIF 与内置视频压缩器</h2>
+            </div>
+            <p class="help-lead">
+              支持 MP4、WebM、MOV 视频与 GIF 动图直接上传，单文件上限为{" "}
+              <strong>30 MB</strong>，并支持原生 HTTP Range 分段流式播放。
+            </p>
+            <div class="help-grid">
+              <div class="help-item">
+                <h3>超限自动弹出压缩</h3>
+                <p>
+                  当你选择的视频超过 30 MB
+                  时，无需借助第三方软件，内置的浏览器硬件加速压缩器会自动弹出，直接在本地完成转码压缩。
+                </p>
+              </div>
+              <div class="help-item">
+                <h3>三档预设与音轨开关</h3>
+                <p>
+                  提供「智能压至 30 MB 内」「720p 均衡」「480p
+                  轻量」三档质量，可按需勾选保留原声或输出无声版本；已添加到发帖框的视频也可随时点击缩略图上的「压缩」二次优化。
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <!-- 通行密钥与安全 -->
+          <section
+            id="security-passkey"
+            class="help-card"
+            data-help-card
+            data-keywords="通行密钥 passkey touch id face id windows hello icloud 2fa 两步验证 恢复码 忘记密码 删除账号"
+          >
+            <div class="help-card-head">
+              <span class="help-step-pill">04</span>
+              <h2>通行密钥（Passkey）与账号安全</h2>
+            </div>
+            <div class="help-grid">
+              <div class="help-item">
+                <h3>全平台通行密钥免密登录</h3>
+                <p>
+                  在 <a href="/settings/security">设置 → 账号安全</a>{" "}
+                  中可为同一账号绑定最多 10 个通行密钥，兼容 macOS Touch ID /
+                  iCloud 钥匙串、iOS Face ID、Windows Hello、Android 与 YubiKey
+                  等硬件安全密钥，支持自定义设备名称、重命名与随时移除。
+                </p>
+              </div>
+              <div class="help-item">
+                <h3>两步验证（2FA）与恢复码</h3>
+                <p>
+                  支持标准 TOTP 验证器 App
+                  动态口令，并可生成一次性离线恢复码，防止更换手机时无法登录。
+                </p>
+              </div>
+              <div class="help-item">
+                <h3>邮箱重置密码</h3>
+                <p>
+                  忘记密码时在登录页点击「忘记密码」，获取 6
+                  位邮箱验证码即可安全重设新密码。
+                </p>
+              </div>
+              <div class="help-item">
+                <h3>账号删除 3 天冷静期</h3>
+                <p>
+                  提交删除账号后内容会立即对外隐藏；<strong>3 天内</strong>
+                  重新登录即可自动撤销删除，超过 3 天后才会永久清理数据。
+                </p>
+              </div>
+            </div>
+          </section>
+
+          <!-- 私信与检索技巧 -->
+          <section
+            id="navigation-privacy"
+            class="help-card"
+            data-help-card
+            data-keywords="私信 通知 搜索 历史记录 日期 跳转 筛选 拉黑 隐私"
+          >
+            <div class="help-card-head">
+              <span class="help-step-pill">05</span>
+              <h2>私信、通知与高效检索</h2>
+            </div>
+            <ul class="help-list">
+              <li>
+                <strong>私信权限控制：</strong>在{" "}
+                <a href="/settings/security">账号安全</a>{" "}
+                中可设置「所有人」「仅互相关注的人」或「不接收私信」，已有会话不受影响。
+              </li>
+              <li>
+                <strong>个人主页精准查找：</strong>
+                进入任意用户的个人主页，除了关键词过滤帖子外，还支持
+                <strong>按日期快速跳转</strong>定位历史动态。
+              </li>
+              <li>
+                <strong>浏览历史检索：</strong>前往{" "}
+                <a href="/history">浏览历史</a>{" "}
+                支持实时按正文或作者筛选你看过的帖子。
+              </li>
+              <li>
+                <strong>全局顶部搜索：</strong>
+                顶部搜索框支持搜索全站公开帖子正文与用户 <code>@handle</code> /
+                昵称。
+              </li>
+            </ul>
+          </section>
+
+          <!-- 自定义 S3 存储 -->
+          <section
+            id="custom-s3"
+            class="help-card"
+            data-help-card
+            data-keywords="s3 r2 minio 对象存储 图床 存储桶 自定义 存储"
+          >
+            <div class="help-card-head">
+              <span class="help-step-pill">06</span>
+              <h2>自定义 S3 对象存储</h2>
+            </div>
+            <p class="help-lead">
+              如果你希望将图片或视频托管在自己的存储桶中，可在{" "}
+              <a href="/settings/storage">设置 → 对象存储</a> 绑定任意 S3
+              兼容服务（Cloudflare R2、AWS S3、Backblaze B2、MinIO 等）。
+            </p>
+            <ul class="help-list">
+              <li>
+                支持保存多组存储配置，并指定某一组作为发帖上传时的默认存储目标。
+              </li>
+              <li>
+                保存前可使用「测试连接」按钮校验 Endpoint、Region、Bucket
+                与密钥是否连通。
+              </li>
+              <li>
+                未配置外部存储时，系统默认使用站点内置加速存储，无需额外设置。
+              </li>
+            </ul>
+          </section>
+
+          <!-- 快捷键与 FAQ -->
+          <section
+            id="shortcuts-faq"
+            class="help-card"
+            data-help-card
+            data-keywords="快捷键 faq 常见问题 键盘 无法上传 报错 无法登录"
+          >
+            <div class="help-card-head">
+              <span class="help-step-pill">07</span>
+              <h2>快捷键与常见问题</h2>
+            </div>
+
+            <div class="help-shortcuts">
+              <div class="help-kbd-row">
+                <span>
+                  <kbd>←</kbd> / <kbd>→</kbd>
+                </span>
+                <span>大图灯箱中切换上一张／下一张媒体</span>
+              </div>
+              <div class="help-kbd-row">
+                <span>
+                  <kbd>Space</kbd>
+                </span>
+                <span>大图灯箱中播放或暂停视频</span>
+              </div>
+              <div class="help-kbd-row">
+                <span>
+                  <kbd>Esc</kbd>
+                </span>
+                <span>关闭大图预览、抽屉菜单或弹窗</span>
+              </div>
+              <div class="help-kbd-row">
+                <span>
+                  <kbd>Enter</kbd>
+                </span>
+                <span>在顶部搜索框快速发起全站搜索</span>
+              </div>
+            </div>
+
+            <div class="help-faq-list">
+              <details class="help-faq" open>
+                <summary>
+                  为什么点「绑定通行密钥」没有弹出 Touch ID / Face ID？
+                </summary>
+                <p>
+                  WebAuthn 通行密钥要求在 <strong>HTTPS 安全连接</strong>
+                  （或本地 <code>localhost</code> / <code>127.0.0.1</code>
+                  ）下使用。请确认浏览器地址栏为正式域名，且系统已开启屏幕解锁或
+                  iCloud 钥匙串。
+                </p>
+              </details>
+              <details class="help-faq">
+                <summary>视频超过 30 MB 压缩失败或导出为 WebM 怎么办？</summary>
+                <p>
+                  不同浏览器的硬件编码器支持略有差异，压缩器会自动在
+                  MP4（H.264/AAC）与 WebM（VP9/VP8/Opus）之间无缝降级，两种格式
+                  FXTeR 均可原生上传与流畅播放。若文件极大，建议切换到「480p
+                  轻量」模式。
+                </p>
+              </details>
+              <details class="help-faq">
+                <summary>删除的帖子或评论能恢复吗？</summary>
+                <p>
+                  普通用户删除后内容会立即从时间线移除；站点管理员可在管理后台的「回收站」中按需还原误删内容或彻底清除。
+                </p>
+              </details>
+            </div>
+          </section>
+
+          <div class="help-empty" data-role="help-empty" hidden>
+            没有找到包含该关键词的帮助条目，试试更换关键词。
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+</Layout>
+
+<script>
+  import { onPageReady } from "../../lib/core/page";
+  import { mountHelpPage } from "../../lib/pages/help";
+
+  onPageReady(mountHelpPage);
+</script>

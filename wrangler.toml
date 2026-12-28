@@ -36,7 +36,9 @@ run_worker_first = [
   "/settings",
   "/settings/*",
   "/admin",
-  "/admin/*"
+  "/admin/*",
+  "/help",
+  "/help/*"
 ]
 
 [observability]

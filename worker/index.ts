@@ -44,6 +44,7 @@ const PRETTY_ASSET_PATHS = new Set([
   "/",
   "/connections",
   "/admin",
+  "/help",
   "/login",
   "/notice",
   "/saved",

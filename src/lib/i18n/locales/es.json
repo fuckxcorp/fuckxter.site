@@ -748,5 +748,19 @@
   "注册于": "Registrado",
   "已更新帖子可见性": "Visibilidad actualizada",
   "已还原": "Restaurado",
-  "已永久清除": "Eliminado permanentemente"
+  "已永久清除": "Eliminado permanentemente",
+  "帮助中心": "Centro de ayuda",
+  "快速上手": "Primeros pasos",
+  "发帖与漫画分镜": "Publicaciones y viñetas",
+  "视频与 GIF 压缩": "Compresor de video y GIF",
+  "通行密钥与安全": "Passkeys y seguridad",
+  "私信与检索技巧": "Mensajes y búsqueda",
+  "自定义 S3 存储": "Almacenamiento S3",
+  "快捷键与常见问题": "Atajos y preguntas frecuentes",
+  "常用入口": "Accesos rápidos",
+  "账号安全设置": "Seguridad de la cuenta",
+  "外观与个性化": "Personalización",
+  "对象存储配置": "Almacenamiento",
+  "在帮助文档中搜索关键词（如：通行密钥、视频压缩、S3）": "Buscar en la ayuda (ej. Passkey, video, S3)",
+  "没有找到包含该关键词的帮助条目，试试更换关键词。": "No se encontraron resultados. Prueba con otra palabra clave."
 }

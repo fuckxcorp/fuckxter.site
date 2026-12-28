@@ -381,6 +381,9 @@ export function mountAccountControls(
       } else if (open.dataset.accountOpen === "settings") {
         closeAccountMenu();
         navigate(account ? "/settings/profile" : "/settings/personalization");
+      } else if (open.dataset.accountOpen === "help") {
+        closeAccountMenu();
+        navigate("/help");
       }
       return;
     }

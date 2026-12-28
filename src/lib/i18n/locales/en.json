@@ -748,5 +748,19 @@
   "注册于": "Joined",
   "已更新帖子可见性": "Post visibility updated",
   "已还原": "Restored",
-  "已永久清除": "Permanently purged"
+  "已永久清除": "Permanently purged",
+  "帮助中心": "Help Center",
+  "快速上手": "Quick Start",
+  "发帖与漫画分镜": "Posts & Manga Panels",
+  "视频与 GIF 压缩": "Video & GIF Compressor",
+  "通行密钥与安全": "Passkeys & Security",
+  "私信与检索技巧": "DMs & Search",
+  "自定义 S3 存储": "Custom S3 Storage",
+  "快捷键与常见问题": "Shortcuts & FAQ",
+  "常用入口": "Quick Links",
+  "账号安全设置": "Account Security",
+  "外观与个性化": "Personalization",
+  "对象存储配置": "Storage Config",
+  "在帮助文档中搜索关键词（如：通行密钥、视频压缩、S3）": "Search help topics (e.g. Passkey, video compression, S3)",
+  "没有找到包含该关键词的帮助条目，试试更换关键词。": "No matching help topics found. Try a different keyword."
 }
