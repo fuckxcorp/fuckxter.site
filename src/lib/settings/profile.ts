@@ -1,3 +1,4 @@
+import { isAnimatedImageBytes } from "../../../shared/image-anim";
 import {
   removeAvatar,
   removeHeader,
@@ -355,6 +356,41 @@ export function mountProfileSettings(
     if (file.size > 30 * 1024 * 1024) {
       setStatus(profileStatus, "图片不能超过 30 MB。");
       avatarInput.value = "";
+      return;
+    }
+    // 动图头像检测（不看扩展名，直接读文件头识别 GIF / APNG / 动态 WebP / 动态 AVIF，兼容伪装为 .jpg/.png 的动图）
+    const probeBytes = new Uint8Array(
+      await file.slice(0, Math.min(file.size, 65536)).arrayBuffer(),
+    );
+    const animated = isAnimatedImageBytes(probeBytes);
+    if (animated) {
+      if (!getAccount()?.verified) {
+        setStatus(
+          profileStatus,
+          "动态头像（GIF / APNG / 动态 WebP）仅限蓝勾认证或 7 天免费试用期内使用，前往「个性化」可一键开启免费试用。",
+        );
+        avatarInput.value = "";
+        return;
+      }
+      avatarUpload.disabled = true;
+      avatarProgress.hidden = false;
+      avatarProgress.value = 0;
+      setStatus(profileStatus, "检测到动态图片，正在原帧直传头像 0%…");
+      try {
+        await uploadAvatar(file, (percent) => {
+          avatarProgress.value = percent;
+          setStatus(profileStatus, `正在上传动态头像 ${percent}%…`);
+        });
+        await refreshAccount();
+        avatarProgress.value = 100;
+        setStatus(profileStatus, "动态头像已更新 ✓");
+      } catch (error) {
+        setStatus(profileStatus, avatarErrorMessage(error));
+      } finally {
+        avatarProgress.hidden = true;
+        avatarUpload.disabled = false;
+        avatarInput.value = "";
+      }
       return;
     }
     try {

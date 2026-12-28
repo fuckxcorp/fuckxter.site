@@ -1,4 +1,5 @@
 import { loginOrRegister } from "../accounts/accounts";
+import { getVerifiedStoreConfig } from "../accounts/extras";
 import {
   beginPasskeyAuthentication,
   finishPasskeyAuthentication,
@@ -32,6 +33,14 @@ export const authRoutes: RouteHandler = async ({
   context,
 }) => {
   if (parts[1] !== "auth") return null;
+
+  if (
+    parts.length === 3 &&
+    parts[2] === "verified-config" &&
+    method === "GET"
+  ) {
+    return json({ config: await getVerifiedStoreConfig(env) }, request, env);
+  }
 
   if (
     parts.length === 4 &&

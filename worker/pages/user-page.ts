@@ -77,8 +77,8 @@ function renderPost(apiOrigin: string, post: Post, locale: string): string {
     `<a class="avatar avatar-link" data-handle="${escapeHtml(post.author.handle)}" href="/user/${encodeURIComponent(post.author.handle)}"><span class="avatar-fallback">${escapeHtml(initial)}</span><img class="avatar-image" src="${escapeHtml(absolute(apiOrigin, post.author.avatarUrl))}" alt="${escapeHtml(post.author.name)}" loading="lazy" decoding="async" fetchpriority="low"></a>`,
     `<div class="post-body"><header class="post-head"><span class="post-name">${escapeHtml(post.author.name)}</span><span class="post-meta">@${escapeHtml(post.author.handle)} · ${escapeHtml(new Date(post.createdAt).toLocaleString(timeLocale))}${views}</span></header>`,
     post.repostKind === "repost"
-      ? `<div class="post-source">${post.source ? renderRichTextHtml(post.source.text) : t("原帖已不可用。")}</div>`
-      : `<p class="post-text">${renderRichTextHtml(post.text)}</p>${renderMedia(apiOrigin, post.media)}`,
+      ? `<div class="post-source">${post.source ? renderRichTextHtml(post.source.text, Boolean(post.source.author.verified)) : t("原帖已不可用。")}</div>`
+      : `<p class="post-text">${renderRichTextHtml(post.text, Boolean(post.author.verified))}</p>${renderMedia(apiOrigin, post.media)}`,
     `<footer class="actions"><a class="action" href="${escapeHtml(href)}#reply" aria-label="${t("回帖")}">${ACTION_ICONS.reply}<span class="action-count">${post.stats.replies || ""}</span></a><span class="action" aria-label="${t("转发")}">${ACTION_ICONS.repost}<span class="action-count">${post.stats.reposts || ""}</span></span><span class="action" aria-label="${t("喜欢")}">${ACTION_ICONS.like}<span class="action-count">${post.stats.likes || ""}</span></span><a class="action" href="${escapeHtml(href)}" aria-label="${t("分享")}">${ACTION_ICONS.share}<span class="action-count"></span></a></footer></div>`,
     `</article>`,
   ].join("");

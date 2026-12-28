@@ -37,3 +37,29 @@ export async function headerExists(env: Env, handle: string): Promise<boolean> {
     return false;
   }
 }
+
+export function profileBgObjectKey(handle: string): string {
+  return `profile-backgrounds/${usernameKey(handle)}`;
+}
+
+export function buildProfileBgUrl(input: {
+  handle: string;
+  updatedAt: string;
+  exists: boolean;
+}): string | null {
+  return input.exists
+    ? `/backgrounds/${encodeURIComponent(input.handle)}?v=${encodeURIComponent(input.updatedAt)}`
+    : null;
+}
+
+export async function profileBgExists(
+  env: Env,
+  handle: string,
+): Promise<boolean> {
+  try {
+    return Boolean(await env.MEDIA_CACHE.head(profileBgObjectKey(handle)));
+  } catch (error) {
+    console.error("profile background lookup failed", handle, error);
+    return false;
+  }
+}

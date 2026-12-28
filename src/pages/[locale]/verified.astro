@@ -1,0 +1,340 @@
+---
+import "../../styles/verified.css";
+
+import Header from "../../components/Header.astro";
+import Layout from "../../layouts/Layout.astro";
+import { getLocaleStaticPaths } from "../../lib/i18n/server";
+
+export function getStaticPaths() {
+  return getLocaleStaticPaths();
+}
+---
+
+<Layout title="蓝勾认证与创作者特权">
+  <div class="app subpage" data-verified-page>
+    <Header label="← 返回" />
+
+    <main class="verified-main">
+      <!-- Hero -->
+      <section class="verified-hero">
+        <div class="verified-hero-badge">
+          <svg
+            class="verified"
+            viewBox="0 0 24 24"
+            width="20"
+            height="20"
+            aria-hidden="true"
+          >
+            <path
+              fill="currentColor"
+              d="M12 1.5l2.6 2 3.2-.4 1.2 3 3 1.2-.4 3.2 2 2.5-2 2.5.4 3.2-3 1.2-1.2 3-3.2-.4-2.6 2-2.6-2-3.2.4-1.2-3-3-1.2.4-3.2-2-2.5 2-2.5-.4-3.2 3-1.2 1.2-3 3.2.4z"
+            ></path>
+            <path
+              class="verified-check"
+              d="M10.7 15.9l-3-3 1.3-1.3 1.7 1.7 4.3-4.3 1.3 1.3z"
+            ></path>
+          </svg>
+          <span data-role="verified-status-pill">FXTeR VERIFIED</span>
+        </div>
+        <h1>让每一次发言，都自带辨识度与创作特权</h1>
+        <p class="verified-lead" data-role="verified-lead">
+          FXTeR
+          核心社交永远免费开放；蓝勾认证专为创作者与深度玩家打造——从动态头像、流光渐变昵称、全屏动图主页背景，到
+          5000 字 Markdown 长文、100 MB 原画直出与创作者数据仪表板。
+        </p>
+        <div class="verified-hero-actions">
+          <button
+            type="button"
+            class="verified-cta is-primary"
+            data-role="verified-trial-btn"
+          >
+            <span>免费开启 7 天完整试用</span>
+          </button>
+          <a
+            href="#redeem"
+            class="verified-cta"
+            data-role="verified-sponsor-btn"
+          >
+            <span>获取兑换码 / 开通</span>
+          </a>
+          <a
+            href="/settings/personalization"
+            class="verified-cta"
+            data-role="verified-studio-btn"
+          >
+            <span>免费试穿装扮工作室 ↗</span>
+          </a>
+        </div>
+        <p
+          class="verified-hero-status"
+          data-role="verified-hero-status"
+          aria-live="polite"
+        ></p>
+      </section>
+
+      <!-- 6 大核心特權卡片（帶即時視覺演示） -->
+      <section class="verified-section">
+        <div class="verified-section-head">
+          <h2>蓝勾认证 6 大专属特权</h2>
+          <p>全站时间线、个人主页与创作流程全面升级</p>
+        </div>
+        <div class="verified-grid">
+          <article class="perk-card">
+            <div class="perk-visual perk-visual-avatar">
+              <span
+                class="avatar perk-demo-avatar"
+                data-avatar-frame="cyber-prism"
+              >
+                <span class="avatar-fallback">FX</span>
+              </span>
+              <span class="perk-tag">GIF / APNG / WebP</span>
+            </div>
+            <h3>动态头像 + 动态头像框</h3>
+            <p>
+              支持上传 GIF、APNG、动态 WebP 动图头像原帧直传不被压成静图，再叠加
+              6 款全站动态头像框。
+            </p>
+          </article>
+
+          <article class="perk-card">
+            <div class="perk-visual perk-visual-name">
+              <strong class="perk-demo-name" data-name-gradient="aurora-prism">
+                FXTeR 创作者
+              </strong>
+              <span class="user-flair-pill">创始成员</span>
+            </div>
+            <h3>流光渐变昵称 + 斜切称号</h3>
+            <p>
+              6
+              套为深浅色模式精调的高对比渐变昵称，搭配自定义斜切称号与强调色，在首页信息流一眼被记住。
+            </p>
+          </article>
+
+          <article class="perk-card">
+            <div class="perk-visual perk-visual-bg">
+              <div class="perk-demo-glass">
+                <span>全屏动态壁纸 + 毛玻璃卡片</span>
+              </div>
+            </div>
+            <h3>全屏个人主页壁纸 & 氛围特效</h3>
+            <p>
+              上传静态或动图 GIF
+              全屏背景，自由调节透明度与柔焦模糊，再搭配星尘、极光、霓虹雨、樱瓣等动态氛围层。
+            </p>
+          </article>
+
+          <article class="perk-card">
+            <div class="perk-visual perk-visual-md">
+              <div class="perk-demo-md">
+                <strong class="md-bold">粗体重点</strong> ·
+                <em class="md-italic">斜体强调</em> ·
+                <code class="md-code">5000 字</code> ·
+                <del class="md-strike">不再截断</del>
+              </div>
+            </div>
+            <h3>5000 字长文 + 简易 Markdown</h3>
+            <p>
+              单条帖子字数上限由 1000 字提升至 5000
+              字，自动渲染粗体、斜体、行内代码与删除线，长评与教程一篇写完。
+            </p>
+          </article>
+
+          <article class="perk-card">
+            <div class="perk-visual perk-visual-upload">
+              <div class="perk-meter">
+                <div class="perk-meter-row">
+                  <span>免费</span>
+                  <div class="perk-meter-track">
+                    <div class="perk-meter-fill is-free"></div>
+                  </div>
+                  <strong>30 MB</strong>
+                </div>
+                <div class="perk-meter-row">
+                  <span>认证</span>
+                  <div class="perk-meter-track">
+                    <div class="perk-meter-fill is-pro"></div>
+                  </div>
+                  <strong>100 MB</strong>
+                </div>
+              </div>
+            </div>
+            <h3>100 MB 影片与原图直出</h3>
+            <p>
+              单文件上传上限提升至 100
+              MB，高码率视频与超清原图不再被迫降质压缩，发图发片保留完整质感。
+            </p>
+          </article>
+
+          <article class="perk-card">
+            <div class="perk-visual perk-visual-chart">
+              <div class="perk-mini-bars" aria-hidden="true">
+                <span style="height: 36%"></span>
+                <span style="height: 58%"></span>
+                <span style="height: 44%"></span>
+                <span style="height: 76%"></span>
+                <span style="height: 62%"></span>
+                <span style="height: 92%"></span>
+                <span style="height: 100%"></span>
+              </div>
+            </div>
+            <h3>创作者数据仪表板</h3>
+            <p>
+              实时追踪总浏览量、总获赞、总互动与互动率，查看近 14
+              天浏览趋势图与热门帖子 Top 5 表现。
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <!-- 對比表 -->
+      <section class="verified-section">
+        <div class="verified-section-head">
+          <h2>免费与蓝勾认证对比</h2>
+          <p>核心交流永久免费，认证只强化表达与创作上限</p>
+        </div>
+        <div class="verified-table-wrap">
+          <table class="verified-table">
+            <thead>
+              <tr>
+                <th>功能项</th>
+                <th>免费账号</th>
+                <th>蓝勾认证 / 7 天试用</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>发帖、回复、投票、漫画分镜、私信</td>
+                <td>完整开放</td>
+                <td>完整开放</td>
+              </tr>
+              <tr>
+                <td>全站蓝勾认证标识</td>
+                <td>—</td>
+                <td>
+                  <strong>支持</strong>
+                </td>
+              </tr>
+              <tr>
+                <td>动态头像（GIF / APNG / 动态 WebP）</td>
+                <td>静态头像</td>
+                <td>
+                  <strong>原帧动图直传</strong>
+                </td>
+              </tr>
+              <tr>
+                <td>渐变昵称 / 动态头像框 / 自定义称号</td>
+                <td>仅工作室预览</td>
+                <td>
+                  <strong>全站永久生效</strong>
+                </td>
+              </tr>
+              <tr>
+                <td>全屏个人主页壁纸 + 主页皮肤 + 氛围特效</td>
+                <td>仅工作室预览</td>
+                <td>
+                  <strong>完整自定义</strong>
+                </td>
+              </tr>
+              <tr>
+                <td>单条帖子字数 & Markdown 排版</td>
+                <td>1000 字纯文本</td>
+                <td>
+                  <strong>5000 字 + Markdown</strong>
+                </td>
+              </tr>
+              <tr>
+                <td>单个视频 / 原图上传上限</td>
+                <td>30 MB</td>
+                <td>
+                  <strong>100 MB 原画直出</strong>
+                </td>
+              </tr>
+              <tr>
+                <td>创作者数据仪表板（14 天趋势 + Top 5）</td>
+                <td>—</td>
+                <td>
+                  <strong>实时统计</strong>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 開通途徑 & 兌換碼 -->
+      <section class="verified-section" id="redeem">
+        <div class="verified-section-head">
+          <h2>如何开通蓝勾认证？</h2>
+          <p>支持 7 天零门槛免费体验，或通过赞助兑换码即时开通</p>
+        </div>
+        <div class="verified-redeem-grid">
+          <div class="verified-card">
+            <span class="verified-step-num">01</span>
+            <h3>获取认证兑换码</h3>
+            <p class="verified-card-desc" data-role="sponsor-note-text">
+              通过站长赞助通道支持 FXTeR
+              服务器与开发维护，即可获得专属认证兑换码（支持 30 天 / 90 天 / 365
+              天或永久蓝勾）。
+            </p>
+            <div class="verified-card-actions">
+              <a
+                href="#"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="verified-cta is-primary"
+                data-role="sponsor-external-link"
+                hidden
+              >
+                <span>前往赞助获取兑换码 ↗</span>
+              </a>
+              <p class="verified-hint" data-role="sponsor-fallback-hint">
+                暂未配置外部收款链接时，可直接私信站长或管理员获取兑换码。
+              </p>
+            </div>
+          </div>
+
+          <div class="verified-card">
+            <span class="verified-step-num">02</span>
+            <h3>输入兑换码，立即生效</h3>
+            <p class="verified-card-desc">
+              兑换成功后无需等待人工审核，蓝勾认证与全部创作者特权即刻自动激活。
+            </p>
+            <form class="redeem-form" data-role="redeem-form" novalidate>
+              <input
+                type="text"
+                class="redeem-input"
+                data-role="redeem-input"
+                placeholder="例如：FXTR-XXXX-XXXX"
+                maxlength="40"
+                autocomplete="off"
+                spellcheck="false"
+                required
+              />
+              <button
+                type="submit"
+                class="verified-cta is-primary"
+                data-role="redeem-submit"
+              >
+                <span>立即兑换</span>
+              </button>
+            </form>
+            <p
+              class="verified-form-status"
+              data-role="redeem-status"
+              aria-live="polite"
+            ></p>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+</Layout>
+
+<script>
+  import { mountVerifiedPage } from "../../lib/pages/verified";
+  import { onPageReady } from "../../lib/core/page";
+
+  onPageReady(() => {
+    mountVerifiedPage();
+  });
+</script>

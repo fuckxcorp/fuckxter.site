@@ -1,18 +1,27 @@
 import { requestSecurityProof } from "./security-proof";
 import { confirmTranslated, getLocale, t } from "../i18n";
 import {
+  addMutedWord,
   beginTwoFactor,
   changeEmail,
   changePassword,
   confirmTwoFactor,
   deleteAccount,
+  deleteMutedWord,
   deletePasskey,
   generateRecoveryCodes,
+  listMutedWords,
   listPasskeys,
+  listSessions,
   registerPasskey,
   renamePasskey,
+  revokeOtherSessions,
+  revokeSession,
   setDmPolicy,
+  setListPrivacy,
 } from "../accounts/auth";
+import { apiEndpoint } from "../core/http";
+import { setLocalMutedWords } from "../core/muted-words";
 import {
   downloadRecoveryCodes,
   setStatus,
@@ -20,7 +29,7 @@ import {
 } from "./shared";
 import { isValidEmail } from "../core/validation";
 import { defaultPasskeyName, isPasskeySupported } from "../core/webauthn";
-import type { DmPolicy, PasskeyItem } from "../core/types";
+import type { DmPolicy, ListVisibility, PasskeyItem } from "../core/types";
 
 export function mountSecuritySettings(
   root: HTMLElement,
@@ -78,17 +87,42 @@ export function mountSecuritySettings(
   )!;
   const emailStatus = emailForm.querySelector<HTMLElement>(".form-status")!;
 
-  // 私信权限：改完立刻生效，不用点保存
+  // 隐私与互动权限：改完立刻生效，不用点保存
   const dmForm = root.querySelector<HTMLElement>("[data-role=dm-policy-form]")!;
   const dmSelect = dmForm.querySelector<HTMLSelectElement>(
     "[data-role=dm-policy]",
   )!;
+  const followVisSelect = dmForm.querySelector<HTMLSelectElement>(
+    "[data-role=follow-list-visibility]",
+  );
+  const likesVisSelect = dmForm.querySelector<HTMLSelectElement>(
+    "[data-role=likes-visibility]",
+  );
+  const onlineVisSelect = dmForm.querySelector<HTMLSelectElement>(
+    "[data-role=online-status-visibility]",
+  );
+  const readReceiptsCheckbox = dmForm.querySelector<HTMLInputElement>(
+    "[data-role=dm-read-receipts]",
+  );
   const dmStatus = dmForm.querySelector<HTMLElement>(
     "[data-role=dm-policy-status]",
   )!;
 
   const fillDmPolicy = () => {
-    dmSelect.value = context.getAccount()?.dmPolicy ?? "everyone";
+    const acc = context.getAccount();
+    dmSelect.value = acc?.dmPolicy ?? "everyone";
+    if (followVisSelect) {
+      followVisSelect.value = acc?.followListVisibility ?? "everyone";
+    }
+    if (likesVisSelect) {
+      likesVisSelect.value = acc?.likesVisibility ?? "everyone";
+    }
+    if (onlineVisSelect) {
+      onlineVisSelect.value = acc?.onlineStatusVisibility ?? "everyone";
+    }
+    if (readReceiptsCheckbox) {
+      readReceiptsCheckbox.checked = acc?.dmReadReceipts !== false;
+    }
   };
 
   dmSelect.addEventListener("change", async () => {
@@ -105,6 +139,70 @@ export function mountSecuritySettings(
       setStatus(dmStatus, error instanceof Error ? error.message : "更新失败");
     } finally {
       dmSelect.disabled = false;
+    }
+  });
+
+  const bindListPrivacySelect = (
+    select: HTMLSelectElement | null,
+    field:
+      "followListVisibility" | "likesVisibility" | "onlineStatusVisibility",
+    okLabel: string,
+  ) => {
+    if (!select) return;
+    select.addEventListener("change", async () => {
+      if (!context.getAccount()) return;
+      const next = select.value as ListVisibility;
+      select.disabled = true;
+      try {
+        const account = await setListPrivacy({ [field]: next });
+        context.setAccount(account);
+        setStatus(dmStatus, okLabel);
+        setTimeout(() => setStatus(dmStatus, ""), 1500);
+      } catch (error) {
+        fillDmPolicy();
+        setStatus(
+          dmStatus,
+          error instanceof Error ? error.message : "更新失败",
+        );
+      } finally {
+        select.disabled = false;
+      }
+    });
+  };
+
+  bindListPrivacySelect(
+    followVisSelect,
+    "followListVisibility",
+    "关注 / 粉丝列表隐私已更新 ✓",
+  );
+  bindListPrivacySelect(
+    likesVisSelect,
+    "likesVisibility",
+    "喜欢列表隐私已更新 ✓",
+  );
+  bindListPrivacySelect(
+    onlineVisSelect,
+    "onlineStatusVisibility",
+    "在线状态隐私已更新 ✓",
+  );
+
+  readReceiptsCheckbox?.addEventListener("change", async () => {
+    if (!context.getAccount()) return;
+    const next = readReceiptsCheckbox.checked;
+    readReceiptsCheckbox.disabled = true;
+    try {
+      const account = await setListPrivacy({ dmReadReceipts: next });
+      context.setAccount(account);
+      setStatus(
+        dmStatus,
+        next ? "已开启私信已读回执 ✓" : "已关闭私信已读回执 ✓",
+      );
+      setTimeout(() => setStatus(dmStatus, ""), 1500);
+    } catch (error) {
+      fillDmPolicy();
+      setStatus(dmStatus, error instanceof Error ? error.message : "更新失败");
+    } finally {
+      readReceiptsCheckbox.disabled = false;
     }
   });
 
@@ -586,6 +684,190 @@ export function mountSecuritySettings(
     }
     void loadPasskeys();
   }
+
+  // ── 活跃登录设备管理 ──
+  const sessionList = root.querySelector<HTMLElement>(
+    "[data-role=session-list]",
+  );
+  const revokeOthersBtn = root.querySelector<HTMLButtonElement>(
+    "[data-role=sessions-revoke-others]",
+  );
+  const sessionsStatus = root.querySelector<HTMLElement>(
+    "[data-role=sessions-status]",
+  );
+
+  const loadSessions = async () => {
+    if (!sessionList) return;
+    try {
+      const items = await listSessions();
+      const othersCount = items.filter((s) => !s.isCurrent).length;
+      if (revokeOthersBtn) revokeOthersBtn.disabled = othersCount === 0;
+      if (!items.length) {
+        const empty = document.createElement("p");
+        empty.className = "passkey-empty";
+        empty.textContent = t("暂无活跃会话。");
+        sessionList.replaceChildren(empty);
+        return;
+      }
+      sessionList.replaceChildren(
+        ...items.map((item) => {
+          const row = document.createElement("div");
+          row.className = "passkey-item";
+          const info = document.createElement("div");
+          info.className = "passkey-item-info";
+          const head = document.createElement("div");
+          head.className = "passkey-item-head";
+          const nameEl = document.createElement("strong");
+          nameEl.className = "passkey-item-name";
+          nameEl.textContent = item.deviceLabel;
+          head.append(nameEl);
+          if (item.isCurrent) {
+            const badge = document.createElement("span");
+            badge.className = "passkey-item-badge";
+            badge.textContent = t("当前设备");
+            head.append(badge);
+          }
+          const meta = document.createElement("span");
+          meta.className = "passkey-item-meta";
+          meta.textContent = `${t("登录于")} ${formatPasskeyDate(item.createdAt)}`;
+          info.append(head, meta);
+
+          const actions = document.createElement("div");
+          actions.className = "passkey-item-actions";
+          if (!item.isCurrent) {
+            const kickBtn = document.createElement("button");
+            kickBtn.type = "button";
+            kickBtn.className = "passkey-mini-btn is-danger";
+            kickBtn.textContent = t("下线");
+            kickBtn.addEventListener("click", async () => {
+              kickBtn.disabled = true;
+              try {
+                await revokeSession(item.id);
+                setStatus(sessionsStatus, "已将该设备踢下线 ✓");
+                await loadSessions();
+              } catch (error) {
+                kickBtn.disabled = false;
+                setStatus(
+                  sessionsStatus,
+                  error instanceof Error ? error.message : "操作失败",
+                );
+              }
+            });
+            actions.append(kickBtn);
+          }
+          row.append(info, actions);
+          return row;
+        }),
+      );
+    } catch {
+      setStatus(sessionsStatus, "加载活跃设备失败");
+    }
+  };
+
+  revokeOthersBtn?.addEventListener("click", async () => {
+    if (!confirmTranslated("确定踢出除当前设备外的所有其他登录会话吗？")) {
+      return;
+    }
+    revokeOthersBtn.disabled = true;
+    try {
+      await revokeOtherSessions();
+      setStatus(sessionsStatus, "已踢出其他所有设备 ✓");
+      await loadSessions();
+    } catch (error) {
+      revokeOthersBtn.disabled = false;
+      setStatus(
+        sessionsStatus,
+        error instanceof Error ? error.message : "操作失败",
+      );
+    }
+  });
+  void loadSessions();
+
+  // ── 关键词屏蔽（Muted Words） ──
+  const mutedInput = root.querySelector<HTMLInputElement>(
+    "[data-role=muted-word-input]",
+  );
+  const mutedAddBtn = root.querySelector<HTMLButtonElement>(
+    "[data-role=muted-word-add]",
+  );
+  const mutedList = root.querySelector<HTMLElement>(
+    "[data-role=muted-words-list]",
+  );
+  const mutedStatus = root.querySelector<HTMLElement>(
+    "[data-role=muted-words-status]",
+  );
+
+  const loadMutedWords = async () => {
+    if (!mutedList) return;
+    try {
+      const items = await listMutedWords();
+      setLocalMutedWords(items.map((w) => w.word));
+      if (!items.length) {
+        const empty = document.createElement("p");
+        empty.className = "passkey-empty";
+        empty.textContent = t("暂未添加屏蔽词。");
+        mutedList.replaceChildren(empty);
+        return;
+      }
+      mutedList.replaceChildren(
+        ...items.map((item) => {
+          const pill = document.createElement("span");
+          pill.className = "muted-word-pill";
+          const txt = document.createElement("span");
+          txt.textContent = item.word;
+          const rm = document.createElement("button");
+          rm.type = "button";
+          rm.className = "muted-word-rm";
+          rm.textContent = "×";
+          rm.setAttribute("aria-label", t("移除"));
+          rm.addEventListener("click", async () => {
+            rm.disabled = true;
+            try {
+              await deleteMutedWord(item.id);
+              await loadMutedWords();
+            } catch {
+              rm.disabled = false;
+            }
+          });
+          pill.append(txt, rm);
+          return pill;
+        }),
+      );
+    } catch {
+      setStatus(mutedStatus, "加载屏蔽词失败");
+    }
+  };
+
+  mutedAddBtn?.addEventListener("click", async () => {
+    const word = mutedInput?.value.trim() ?? "";
+    if (!word) return;
+    mutedAddBtn.disabled = true;
+    try {
+      await addMutedWord(word);
+      if (mutedInput) mutedInput.value = "";
+      setStatus(mutedStatus, "已添加屏蔽词 ✓");
+      await loadMutedWords();
+      setTimeout(() => setStatus(mutedStatus, ""), 1800);
+    } catch (error) {
+      setStatus(
+        mutedStatus,
+        error instanceof Error ? error.message : "添加失败",
+      );
+    } finally {
+      mutedAddBtn.disabled = false;
+    }
+  });
+  void loadMutedWords();
+
+  // ── 个人数据导出 ──
+  const exportJson = root.querySelector<HTMLAnchorElement>(
+    "[data-role=export-json]",
+  );
+  const exportMd = root.querySelector<HTMLAnchorElement>(
+    "[data-role=export-md]",
+  );
+  if (exportJson) exportJson.href = apiEndpoint("/me/export?format=json");
+  if (exportMd) exportMd.href = apiEndpoint("/me/export?format=markdown");
 
   fillEmailHint();
   renderTfa();

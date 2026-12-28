@@ -13,22 +13,32 @@ import { loadAuthorPosts, loadUserProfile } from "../feed/post-request";
 import { emitLocalPostStats, subscribePostStats } from "../feed/live-stats";
 import {
   getAccount,
+  getCreatorAnalytics,
   hydrateSession,
   requestAuthentication,
+  setPinnedPost,
+  startFreeTrial,
 } from "../accounts/auth";
 import {
+  animateFlipReorder,
+  applyNameGradient,
   avatarGradient,
+  el,
+  isVideoMedia,
   observeInlineVideos,
+  relativeTime,
   renderPost,
   setFollowButtonState,
   showToast,
   statusRow,
+  syncPostPinnedUI,
   updateActionCount,
 } from "../ui/dom";
 import { ApiError, apiEndpoint } from "../core/http";
 import { onPageReady } from "../core/page";
 import { openPostShareMenu } from "../ui/share";
 import { openPostRepostMenu, quotePost } from "../ui/repost";
+import { mountGlassTabs } from "../ui/tab-glass";
 import {
   capturePostAnchor,
   consumeBackSnapshot,
@@ -81,10 +91,19 @@ function fillUserProfile(
 ): void {
   const role = <T extends Element>(name: string): T =>
     card.querySelector<T>(`[data-role=user-${name}]`)!;
+  const pageRoot = card.closest<HTMLElement>("[data-user]");
+  const bgLayer = pageRoot?.querySelector<HTMLElement>(
+    "[data-role=profile-bg]",
+  );
+  const effectLayer = pageRoot?.querySelector<HTMLElement>(
+    "[data-role=profile-effect]",
+  );
   const avatar = role<HTMLButtonElement>("avatar");
   const avatarFallback = role<HTMLSpanElement>("avatar-fallback");
   const avatarImage = role<HTMLImageElement>("avatar-image");
   const verified = role<HTMLElement>("verified");
+  const flairEl = card.querySelector<HTMLElement>("[data-role=user-flair]");
+  const rssLink = card.querySelector<HTMLAnchorElement>("[data-role=user-rss]");
   const edit = role<HTMLButtonElement>("edit");
   const follow = role<HTMLButtonElement>("follow");
   const message = role<HTMLButtonElement>("message");
@@ -92,6 +111,72 @@ function fillUserProfile(
   const followersChip = role<HTMLAnchorElement>("chip-followers");
   const followingChip = role<HTMLAnchorElement>("chip-following");
   const deleted = Boolean(profile.deleted);
+
+  const cosmetics = profile.verified ? (profile.cosmetics ?? null) : null;
+  if (pageRoot) {
+    if (cosmetics?.profileTheme && cosmetics.profileTheme !== "default") {
+      pageRoot.dataset.profileTheme = cosmetics.profileTheme;
+    } else {
+      delete pageRoot.dataset.profileTheme;
+    }
+    if (cosmetics?.accentColor) {
+      pageRoot.style.setProperty("--profile-accent", cosmetics.accentColor);
+    } else {
+      pageRoot.style.removeProperty("--profile-accent");
+    }
+  }
+  if (effectLayer) {
+    if (cosmetics?.profileEffect && cosmetics.profileEffect !== "none") {
+      effectLayer.dataset.effect = cosmetics.profileEffect;
+    } else {
+      delete effectLayer.dataset.effect;
+    }
+  }
+  if (bgLayer && pageRoot) {
+    if (profile.verified && profile.profileBgUrl) {
+      const bgSrc = profile.profileBgUrl.startsWith("/")
+        ? apiEndpoint(profile.profileBgUrl)
+        : profile.profileBgUrl;
+      bgLayer.style.backgroundImage = `url("${bgSrc}")`;
+      bgLayer.style.setProperty(
+        "--profile-bg-opacity",
+        String(cosmetics?.bgOpacity ?? 0.4),
+      );
+      bgLayer.style.setProperty(
+        "--profile-bg-blur",
+        `${cosmetics?.bgBlur ?? 0}px`,
+      );
+      pageRoot.classList.add("has-profile-bg");
+    } else {
+      bgLayer.style.backgroundImage = "";
+      pageRoot.classList.remove("has-profile-bg");
+    }
+  }
+  if (cosmetics?.frame && cosmetics.frame !== "none") {
+    avatar.dataset.avatarFrame = cosmetics.frame;
+    if (cosmetics.accentColor) {
+      avatar.style.setProperty("--frame-accent", cosmetics.accentColor);
+    }
+  } else {
+    delete avatar.dataset.avatarFrame;
+  }
+  if (flairEl) {
+    if (cosmetics?.flair) {
+      flairEl.textContent = cosmetics.flair;
+      flairEl.hidden = false;
+      if (cosmetics.accentColor) {
+        flairEl.style.setProperty("--flair-accent", cosmetics.accentColor);
+      }
+    } else {
+      flairEl.hidden = true;
+    }
+  }
+  if (rssLink) {
+    rssLink.href = apiEndpoint(
+      `/users/${encodeURIComponent(profile.handle)}/rss.xml`,
+    );
+    rssLink.hidden = deleted;
+  }
 
   avatar.disabled = false;
   avatar.dataset.handle = profile.handle;
@@ -110,15 +195,54 @@ function fillUserProfile(
     : "/user.avif";
   avatarImage.alt = profile.name;
 
-  role<HTMLElement>("name").removeAttribute("data-i18n-ui");
-  role<HTMLElement>("name").textContent = profile.name;
+  const nameEl = role<HTMLElement>("name");
+  nameEl.removeAttribute("data-i18n-ui");
+  nameEl.textContent = profile.name;
+  applyNameGradient(nameEl, profile.cosmetics);
   role<HTMLElement>("handle").textContent = `@${profile.handle}`;
+  const presenceEl = card.querySelector<HTMLElement>(
+    "[data-role=user-presence]",
+  );
+  const presenceText = card.querySelector<HTMLElement>(
+    "[data-role=user-presence-text]",
+  );
+  if (presenceEl && presenceText) {
+    if (
+      !deleted &&
+      profile.presence &&
+      (profile.presence.online || profile.presence.lastActiveAt)
+    ) {
+      presenceEl.hidden = false;
+      presenceEl.classList.toggle("is-online", profile.presence.online);
+      presenceText.textContent = profile.presence.online
+        ? t("当前在线")
+        : `${t("最近在线")} ${relativeTime(profile.presence.lastActiveAt!)}`;
+    } else {
+      presenceEl.hidden = true;
+      presenceEl.classList.remove("is-online");
+      presenceText.textContent = "";
+    }
+  }
   role<HTMLElement>("bio").textContent =
     profile.bio || t("这个人很懒，什么都没有写。");
   verified.toggleAttribute("hidden", !profile.verified);
   role<HTMLElement>("deleted").toggleAttribute("hidden", !deleted);
-  followersChip.href = `${userPath(profile.handle)}/followers`;
-  followingChip.href = `${userPath(profile.handle)}/following`;
+  const canViewFollows = profile.viewer.canViewFollows !== false;
+  if (canViewFollows) {
+    followersChip.href = `${userPath(profile.handle)}/followers`;
+    followingChip.href = `${userPath(profile.handle)}/following`;
+    followersChip.removeAttribute("aria-disabled");
+    followingChip.removeAttribute("aria-disabled");
+    followersChip.title = "";
+    followingChip.title = "";
+  } else {
+    followersChip.removeAttribute("href");
+    followingChip.removeAttribute("href");
+    followersChip.setAttribute("aria-disabled", "true");
+    followingChip.setAttribute("aria-disabled", "true");
+    followersChip.title = t("对方已隐藏关注与粉丝列表");
+    followingChip.title = t("对方已隐藏关注与粉丝列表");
+  }
 
   setUserChip(card, "gender", profile.gender);
   setUserChip(card, "region", profile.region);
@@ -303,6 +427,47 @@ function bindPostList(
       } catch (error) {
         btn.disabled = false;
         showToast(error instanceof Error ? error.message : "删除失败");
+      }
+      return;
+    }
+
+    if (action === "pin") {
+      if (!post.viewer?.isAuthor) return;
+      btn.disabled = true;
+      const nextPin = post.pinned ? null : post.id;
+      try {
+        await setPinnedPost(nextPin);
+        for (const item of postList.posts) {
+          item.pinned = item.id === nextPin;
+        }
+        const cards = [...root.querySelectorAll<HTMLElement>(":scope > .post")];
+        animateFlipReorder(
+          cards,
+          () => {
+            for (const cardNode of cards) {
+              const isNowPinned = cardNode.dataset.postId === nextPin;
+              syncPostPinnedUI(cardNode, isNowPinned, cardNode === article);
+            }
+            const byId = new Map(postList.posts.map((p) => [p.id, p]));
+            const sorted = [...cards].sort((a, b) => {
+              const pa = byId.get(a.dataset.postId ?? "");
+              const pb = byId.get(b.dataset.postId ?? "");
+              if (Boolean(pa?.pinned) !== Boolean(pb?.pinned)) {
+                return pa?.pinned ? -1 : 1;
+              }
+              return (pb?.createdAt ?? "").localeCompare(pa?.createdAt ?? "");
+            });
+            const frag = document.createDocumentFragment();
+            for (const cardNode of sorted) frag.append(cardNode);
+            root.append(frag);
+          },
+          article,
+        );
+        showToast(nextPin ? "已置顶到主页 ✓" : "已取消置顶");
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : "置顶失败");
+      } finally {
+        btn.disabled = false;
       }
       return;
     }
@@ -663,6 +828,32 @@ const mount = async () => {
       if (dateInput) dateInput.max = todayLocal();
 
       const params = new URLSearchParams(location.search);
+      const tabsNav = container.querySelector<HTMLElement>(
+        "[data-role=user-tabs]",
+      );
+      const userTabs = [
+        ...container.querySelectorAll<HTMLButtonElement>("[data-user-tab]"),
+      ];
+      const analyticsTabBtn = container.querySelector<HTMLButtonElement>(
+        "[data-user-tab=analytics]",
+      );
+      const syncAnalyticsTabVisibility = (own: boolean) => {
+        if (!analyticsTabBtn) return;
+        analyticsTabBtn.hidden = !own;
+        if (!own && activeTab === "analytics") {
+          activeTab = "posts";
+          syncTabUi();
+        }
+      };
+      if (tabsNav) mountGlassTabs(tabsNav);
+      const toolsBar = container.querySelector<HTMLElement>(
+        "[data-role=user-tools]",
+      );
+      const rawTab = params.get("tab");
+      let activeTab: "posts" | "media" | "likes" | "analytics" =
+        rawTab === "media" || rawTab === "likes" || rawTab === "analytics"
+          ? rawTab
+          : "posts";
       let activeQuery = params.get("q")?.trim() ?? "";
       let activeDate = /^\d{4}-\d{2}-\d{2}$/.test(params.get("date") ?? "")
         ? params.get("date")!
@@ -670,8 +861,87 @@ const mount = async () => {
       if (searchInput) searchInput.value = activeQuery;
       if (dateInput) dateInput.value = activeDate;
 
+      const syncTabUi = () => {
+        for (const btn of userTabs) {
+          btn.classList.toggle("is-active", btn.dataset.userTab === activeTab);
+        }
+        if (toolsBar) {
+          toolsBar.hidden = activeTab === "likes" || activeTab === "analytics";
+        }
+        if (filterBar && (activeTab === "likes" || activeTab === "analytics")) {
+          filterBar.hidden = true;
+        }
+      };
+      syncAnalyticsTabVisibility(
+        getAccount()?.profile.handle === (currentProfile?.handle ?? handle),
+      );
+      syncTabUi();
+      void sessionPromise.then((acc) => {
+        syncAnalyticsTabVisibility(
+          acc?.profile.handle === (currentProfile?.handle ?? handle),
+        );
+      });
+
+      const renderMediaGallery = (
+        posts: Post[],
+        append: boolean,
+        emptyMsg: string,
+      ) => {
+        let gallery = postsRoot.querySelector<HTMLElement>(
+          ".user-media-gallery",
+        );
+        if (!append || !gallery) {
+          gallery = el("div", "user-media-gallery");
+          postsRoot.replaceChildren(gallery);
+        }
+        const tiles: HTMLElement[] = [];
+        for (const post of posts) {
+          for (const item of post.media ?? []) {
+            const tile = el("a", "user-media-tile");
+            tile.href = postPath(post);
+            const url = item.url.startsWith("/")
+              ? apiEndpoint(item.url)
+              : item.url;
+            if (isVideoMedia(item)) {
+              const video = document.createElement("video");
+              video.src = url;
+              video.muted = true;
+              video.playsInline = true;
+              video.preload = "metadata";
+              tile.append(video);
+              const badge = el("span", "user-media-badge");
+              badge.textContent = "VIDEO";
+              tile.append(badge);
+            } else {
+              const img = document.createElement("img");
+              img.src =
+                item.contentType === "image/gif"
+                  ? url
+                  : `${url}${url.includes("?") ? "&" : "?"}preview=640`;
+              img.alt = item.alt || post.text.slice(0, 60);
+              img.loading = "lazy";
+              img.decoding = "async";
+              tile.append(img);
+              if (item.contentType === "image/gif") {
+                const badge = el("span", "user-media-badge");
+                badge.textContent = "GIF";
+                tile.append(badge);
+              }
+            }
+            tiles.push(tile);
+          }
+        }
+        if (!append && tiles.length === 0) {
+          postsRoot.replaceChildren(statusRow(emptyMsg));
+        } else {
+          gallery.append(...tiles);
+        }
+      };
+
       const syncFilterUrl = () => {
         const nextUrl = new URL(location.href);
+        if (activeTab !== "posts") nextUrl.searchParams.set("tab", activeTab);
+        else nextUrl.searchParams.delete("tab");
         if (activeQuery) nextUrl.searchParams.set("q", activeQuery);
         else nextUrl.searchParams.delete("q");
         if (activeDate) nextUrl.searchParams.set("date", activeDate);
@@ -723,7 +993,7 @@ const mount = async () => {
       );
 
       let initialPage =
-        bootstrapMatches && !activeQuery && !activeDate
+        bootstrapMatches && activeTab === "posts" && !activeQuery && !activeDate
           ? {
               posts: bootstrap!.posts,
               nextCursor: bootstrap!.nextCursor,
@@ -733,10 +1003,16 @@ const mount = async () => {
       const currentFilterOptions = () => {
         const q = activeQuery || undefined;
         const before = activeDate ? dateInputToEndIso(activeDate) : undefined;
-        return q || before ? { q, before } : undefined;
+        const tab =
+          activeTab === "media" || activeTab === "likes"
+            ? activeTab
+            : undefined;
+        return q || before || tab ? { q, before, tab } : undefined;
       };
 
       const emptyLabel = () => {
+        if (activeTab === "media") return "还没有发布过图片或视频。";
+        if (activeTab === "likes") return "还没有公开喜欢的帖子。";
         if (activeQuery && activeDate)
           return "该日期及之前没有找到匹配的帖子。";
         if (activeQuery) return "没有找到包含该关键词的帖子。";
@@ -744,32 +1020,329 @@ const mount = async () => {
         return "还没有发过帖子。";
       };
 
-      reloadPosts = async (): Promise<void> => {
+      let activeAnimations: Animation[] = [];
+      const clearListMotion = (keepSwitching = false) => {
+        for (const anim of activeAnimations) anim.cancel();
+        activeAnimations = [];
+        postsRoot.classList.remove("is-entering-prep");
+        if (!keepSwitching) postsRoot.classList.remove("is-switching");
+      };
+
+      const nextFrame = () =>
+        new Promise<void>((resolve) => {
+          requestAnimationFrame(() => resolve());
+        });
+
+      const listMotionNodes = (): HTMLElement[] => [
+        ...postsRoot.querySelectorAll<HTMLElement>(
+          ":scope > .post, :scope > .status, :scope > .user-analytics-panel, :scope > .user-media-gallery > .user-media-tile",
+        ),
+      ];
+
+      const animateListItems = async (
+        entering: boolean,
+        seq: number,
+      ): Promise<void> => {
+        if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          postsRoot.classList.remove("is-entering-prep", "is-switching");
+          return;
+        }
+        if (entering && postsRoot.classList.contains("is-entering-prep")) {
+          await nextFrame();
+          if (seq !== requestSeq || !postsRoot.isConnected) return;
+        }
+        const visible = listMotionNodes()
+          .map((node) => ({ node, rect: node.getBoundingClientRect() }))
+          .filter(
+            ({ rect }) => rect.bottom > 0 && rect.top < window.innerHeight,
+          )
+          .sort(
+            (a, b) =>
+              a.rect.top +
+              a.rect.left * 0.45 -
+              (b.rect.top + b.rect.left * 0.45),
+          );
+        const step = Math.min(34, 150 / Math.max(1, visible.length - 1));
+        const states = entering
+          ? visible.map(({ node }) => ({
+              node,
+              opacity: 0,
+              transform: "translate3d(-10px, -8px, 0) scale(0.98)",
+            }))
+          : visible.map(({ node }) => {
+              const style = getComputedStyle(node);
+              return {
+                node,
+                opacity: Number(style.opacity),
+                transform:
+                  style.transform === "none"
+                    ? "translate3d(0, 0, 0) scale(1)"
+                    : style.transform,
+              };
+            });
+        for (const anim of activeAnimations) anim.cancel();
+        const animations = states.map(({ node, opacity, transform }, index) =>
+          node.animate(
+            [
+              { opacity, transform },
+              {
+                opacity: entering ? 1 : 0,
+                transform: entering
+                  ? "translate3d(0, 0, 0) scale(1)"
+                  : "translate3d(8px, 6px, 0) scale(0.98)",
+              },
+            ],
+            {
+              duration: entering ? 360 : 170,
+              delay: index * step,
+              easing: entering
+                ? "cubic-bezier(0.22, 1, 0.36, 1)"
+                : "cubic-bezier(0.4, 0, 0.6, 1)",
+              fill: "both",
+            },
+          ),
+        );
+        postsRoot.classList.remove("is-entering-prep");
+        activeAnimations = animations;
+        await Promise.allSettled(animations.map((anim) => anim.finished));
+        if (seq === requestSeq && entering) {
+          for (const anim of animations) anim.cancel();
+          if (activeAnimations === animations) activeAnimations = [];
+          postsRoot.classList.remove("is-switching");
+        }
+      };
+
+      const renderAnalyticsPanel = async (
+        seq: number,
+        transition: boolean,
+      ): Promise<void> => {
+        const account = await sessionPromise;
+        if (seq !== requestSeq) return;
+        const own =
+          account?.profile.handle === (currentProfile?.handle ?? handle);
+        if (!own) {
+          postsRoot.replaceChildren(statusRow("仅账号本人可查看创作者数据。"));
+          if (transition) await animateListItems(true, seq);
+          return;
+        }
+        if (!account?.verified) {
+          const panel = el("section", "user-analytics-panel is-locked");
+          const title = el("h3");
+          title.textContent = t("创作者数据仪表板");
+          const desc = el("p", "user-analytics-desc");
+          desc.textContent = t(
+            "开通蓝勾认证或免费开启 7 天完整试用，即可在这里实时查看总浏览量、互动率、近 14 天浏览趋势图与热门帖子 Top 5。",
+          );
+          const actions = el("div", "user-analytics-actions");
+          if (account?.trialEligible) {
+            const trialBtn = el("button", "primary-btn");
+            trialBtn.type = "button";
+            trialBtn.textContent = t("免费开启 7 天试用解锁");
+            trialBtn.addEventListener("click", async () => {
+              trialBtn.disabled = true;
+              trialBtn.textContent = t("正在开启试用…");
+              try {
+                await startFreeTrial();
+                await hydrateSession(true);
+                showToast("已开启 7 天完整认证试用 ✓");
+                await reloadPostsWithMotion(true);
+              } catch (error) {
+                showToast(
+                  error instanceof Error ? error.message : "开启试用失败",
+                );
+                trialBtn.disabled = false;
+                trialBtn.textContent = t("免费开启 7 天试用解锁");
+              }
+            });
+            actions.append(trialBtn);
+          }
+          const learnLink = el("a", "ghost-btn");
+          learnLink.href = "/verified";
+          learnLink.textContent = t("查看认证特权与兑换 ↗");
+          actions.append(learnLink);
+          panel.append(title, desc, actions);
+          postsRoot.replaceChildren(panel);
+          if (transition) await animateListItems(true, seq);
+          return;
+        }
+
+        const data = await getCreatorAnalytics();
+        if (seq !== requestSeq) return;
+        const panel = el("section", "user-analytics-panel");
+        const head = el("div", "user-analytics-head");
+        const titleWrap = el("div");
+        const title = el("h3");
+        title.textContent = t("创作者数据仪表板");
+        const sub = el("p", "user-analytics-desc");
+        sub.textContent = t("近 14 天内容浏览趋势、互动转化与热门帖子排行");
+        titleWrap.append(title, sub);
+        const refreshBtn = el("button", "ghost-btn");
+        refreshBtn.type = "button";
+        refreshBtn.textContent = t("刷新数据");
+        refreshBtn.addEventListener(
+          "click",
+          () => void reloadPostsWithMotion(false),
+        );
+        head.append(titleWrap, refreshBtn);
+
+        const kpis = el("div", "user-analytics-kpis");
+        const interactions =
+          data.totals.likes + data.totals.replies + data.totals.reposts;
+        const kpiDefs: [string, string][] = [
+          [t("总浏览量"), data.totals.views.toLocaleString()],
+          [t("总获赞"), data.totals.likes.toLocaleString()],
+          [t("总互动"), interactions.toLocaleString()],
+          [t("互动率"), `${data.totals.engagementRate}%`],
+        ];
+        for (const [label, value] of kpiDefs) {
+          const box = el("div", "user-analytics-kpi");
+          const s = el("span");
+          s.textContent = label;
+          const strong = el("strong");
+          strong.textContent = value;
+          box.append(s, strong);
+          kpis.append(box);
+        }
+
+        const chartWrap = el("div", "user-analytics-block");
+        const chartLabel = el("span", "user-analytics-label");
+        chartLabel.textContent = t("近 14 天内容浏览趋势");
+        const chart = el("div", "user-analytics-chart");
+        const maxViews = Math.max(1, ...data.series.map((d) => d.views));
+        for (const day of data.series) {
+          const col = el("div", "user-analytics-bar-col");
+          col.title = `${day.date} · ${day.views} 浏览 · ${day.interactions} 互动 · ${day.posts} 帖`;
+          const bar = el("div", "user-analytics-bar");
+          const pct =
+            day.views > 0
+              ? Math.max(8, Math.round((day.views / maxViews) * 100))
+              : 4;
+          bar.style.height = `${pct}%`;
+          if (day.views === 0) bar.style.opacity = "0.18";
+          const dayLabel = el("span", "user-analytics-bar-day");
+          dayLabel.textContent = day.date.slice(8);
+          col.append(bar, dayLabel);
+          chart.append(col);
+        }
+        chartWrap.append(chartLabel, chart);
+
+        const topWrap = el("div", "user-analytics-block");
+        const topLabel = el("span", "user-analytics-label");
+        topLabel.textContent = t("热门帖子排行 Top 5");
+        const topList = el("div", "user-analytics-top-list");
+        if (!data.topPosts.length) {
+          topList.append(statusRow("还没有帖子数据，发布帖子后会在这里统计。"));
+        } else {
+          for (const item of data.topPosts) {
+            const link = el("a", "user-analytics-top-item");
+            link.href = `/post/${encodeURIComponent(item.handle)}/${encodeURIComponent(item.slug)}`;
+            const text = el("span", "user-analytics-top-text");
+            text.textContent = item.text || t("（无正文帖子）");
+            const stats = el("span", "user-analytics-top-stats");
+            stats.textContent = `${item.views} 浏览 · ${item.likes} 赞 · ${item.replies} 评`;
+            link.append(text, stats);
+            topList.append(link);
+          }
+        }
+        topWrap.append(topLabel, topList);
+
+        panel.append(head, kpis, chartWrap, topWrap);
+        postsRoot.replaceChildren(panel);
+        if (transition) await animateListItems(true, seq);
+      };
+
+      const reloadPostsWithMotion = async (
+        transition = false,
+      ): Promise<void> => {
         const seq = ++requestSeq;
         const options = currentFilterOptions();
         syncFilterUi();
+        if (activeTab === "analytics") {
+          if (transition) {
+            postsRoot.classList.add("is-switching");
+            await animateListItems(false, seq);
+            if (seq !== requestSeq) return;
+            clearListMotion(true);
+            postsRoot.classList.add("is-entering-prep");
+          } else {
+            clearListMotion(false);
+          }
+          cursor = null;
+          more.hidden = true;
+          try {
+            await renderAnalyticsPanel(seq, transition);
+          } catch (error: unknown) {
+            if (seq !== requestSeq) return;
+            clearListMotion(false);
+            postsRoot.replaceChildren(
+              statusRow(
+                error instanceof Error ? error.message : "数据加载失败。",
+              ),
+            );
+          }
+          return;
+        }
+        if (
+          activeTab === "likes" &&
+          currentProfile &&
+          currentProfile.viewer.canViewLikes === false
+        ) {
+          if (transition) {
+            postsRoot.classList.add("is-switching");
+            await animateListItems(false, seq);
+            if (seq !== requestSeq) return;
+            clearListMotion(true);
+            postsRoot.classList.add("is-entering-prep");
+          }
+          cursor = null;
+          more.hidden = true;
+          postsRoot.replaceChildren(statusRow("对方已将喜欢列表设为私密。"));
+          if (transition) await animateListItems(true, seq);
+          return;
+        }
         try {
-          const page =
+          const pagePromise =
             initialPage && !options
-              ? initialPage
+              ? Promise.resolve(initialPage)
               : options
-                ? await getUserPostPage(handle, null, options)
-                : await loadAuthorPosts(handle);
+                ? getUserPostPage(handle, null, options)
+                : loadAuthorPosts(handle);
+          if (transition) {
+            postsRoot.classList.add("is-switching");
+            await animateListItems(false, seq);
+            if (seq !== requestSeq) return;
+          }
+          const page = await pagePromise;
           initialPage = null;
           if (seq !== requestSeq) return;
           cursor = page.nextCursor;
-          bindPostList(
-            postsRoot,
-            page.posts,
-            () => {},
-            reloadPosts,
-            false,
-            emptyLabel(),
-          );
+          if (transition) {
+            clearListMotion(true);
+            postsRoot.classList.add("is-entering-prep");
+          } else {
+            clearListMotion(false);
+          }
+          if (activeTab === "media") {
+            postList.posts = page.posts;
+            renderMediaGallery(page.posts, false, emptyLabel());
+          } else {
+            bindPostList(
+              postsRoot,
+              page.posts,
+              () => {},
+              reloadPosts,
+              false,
+              emptyLabel(),
+            );
+          }
           more.hidden = !cursor;
           syncFilterUi(page.posts.length);
+          if (transition) {
+            await animateListItems(true, seq);
+          }
         } catch (error: unknown) {
           if (seq !== requestSeq) return;
+          clearListMotion(false);
           postsRoot.replaceChildren(
             statusRow(
               error instanceof Error ? error.message : "帖子加载失败。",
@@ -777,6 +1350,20 @@ const mount = async () => {
           );
         }
       };
+
+      reloadPosts = () => reloadPostsWithMotion(false);
+
+      for (const btn of userTabs) {
+        btn.addEventListener("click", () => {
+          const next = btn.dataset.userTab as
+            "posts" | "media" | "likes" | "analytics";
+          if (!next || next === activeTab) return;
+          activeTab = next;
+          syncTabUi();
+          syncFilterUrl();
+          void reloadPostsWithMotion(true);
+        });
+      }
       loadMore = async (): Promise<void> => {
         if (!cursor || loadingPosts) return;
         const seq = requestSeq;
@@ -791,7 +1378,12 @@ const mount = async () => {
           );
           if (seq !== requestSeq) return;
           cursor = page.nextCursor;
-          bindPostList(postsRoot, page.posts, () => {}, reloadPosts, true);
+          if (activeTab === "media") {
+            postList.posts.push(...page.posts);
+            renderMediaGallery(page.posts, true, emptyLabel());
+          } else {
+            bindPostList(postsRoot, page.posts, () => {}, reloadPosts, true);
+          }
           more.hidden = !cursor;
           syncFilterUi(postList.posts.length);
         } catch {

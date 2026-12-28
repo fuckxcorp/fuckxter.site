@@ -1,5 +1,7 @@
 import { MAX_POST_MEDIA } from "../../shared/rich-text";
 import { getOptionalUser, requireUser } from "../accounts/security";
+import { fetchLinkPreview } from "../posts/link-preview";
+import { voteOnPoll } from "../posts/polls";
 import {
   createComment,
   createPost,
@@ -48,6 +50,12 @@ async function collection({ request, env, parts, method }: RouteContext) {
     );
   }
 
+  if (parts[2] === "link-preview" && parts.length === 3 && method === "GET") {
+    const targetUrl = new URL(request.url).searchParams.get("url") ?? "";
+    const preview = await fetchLinkPreview(env, targetUrl);
+    return json({ preview }, request, env);
+  }
+
   if (parts[2] === "views" && parts.length === 3 && method === "POST") {
     const body = await readJson<{ ids?: unknown }>(request);
     if (!isStringArray(body.ids, 20))
@@ -68,6 +76,8 @@ async function collection({ request, env, parts, method }: RouteContext) {
       mediaIDs?: unknown;
       visibility?: unknown;
       hdr?: unknown;
+      contentWarning?: unknown;
+      poll?: unknown;
     }>(request);
     if (typeof body.text !== "string") {
       throw new HttpError(400, "INVALID_POST", "帖子内容不能为空。");
@@ -87,6 +97,9 @@ async function collection({ request, env, parts, method }: RouteContext) {
         body.mediaIDs,
         normalizeVisibility(body.visibility),
         body.hdr === true,
+        undefined,
+        typeof body.contentWarning === "string" ? body.contentWarning : null,
+        body.poll,
       ),
       request,
       env,
@@ -119,6 +132,7 @@ async function single({ request, env, parts, method }: RouteContext) {
       text?: string;
       visibility?: unknown;
       hdr?: unknown;
+      contentWarning?: string | null;
     }>(request);
     return json(
       await updatePost(
@@ -130,6 +144,7 @@ async function single({ request, env, parts, method }: RouteContext) {
           ? normalizeVisibility(body.visibility)
           : undefined,
         typeof body.hdr === "boolean" ? body.hdr : undefined,
+        body.contentWarning !== undefined ? body.contentWarning : undefined,
       ),
       request,
       env,
@@ -150,6 +165,14 @@ async function action({
 }: RouteContext) {
   const postId = segment(parts, 2);
   const name = parts[3];
+
+  if (name === "vote" && method === "POST") {
+    const user = await requireUser(request, env);
+    await limitAction(env, request, user, "interact");
+    const body = await readJson<{ optionIndex?: unknown }>(request);
+    const poll = await voteOnPoll(env, user.id, postId, body.optionIndex);
+    return json({ poll }, request, env);
+  }
 
   if (name === "quote" && method === "POST") {
     const user = await requireUser(request, env);

@@ -74,6 +74,17 @@ function mediaAccessSql(viewerId: string | null): {
           AND mr.entity_type = 'comment'
           AND ${filter.condition}
       )
+      ${
+        viewerId
+          ? `OR EXISTS (
+        SELECT 1
+        FROM dm_messages dm
+        JOIN dm_threads dt ON dt.id = dm.thread_id
+        WHERE dm.media_json LIKE '%' || ? || '%'
+          AND (dt.user_low_id = ? OR dt.user_high_id = ?)
+      )`
+          : ""
+      }
     )`,
     params: (mediaId: string) => [
       mediaId,
@@ -81,6 +92,7 @@ function mediaAccessSql(viewerId: string | null): {
       ...filter.params,
       mediaId,
       ...filter.params,
+      ...(viewerId ? [mediaId, viewerId, viewerId] : []),
     ],
   };
 }

@@ -1,7 +1,12 @@
-import { postShard as sharedPostShard } from "../../../shared/rich-text";
+import {
+  extractFirstExternalUrl,
+  postShard as sharedPostShard,
+  tokenizeRichText,
+} from "../../../shared/rich-text";
+import { getLinkPreview, votePostPoll } from "../api/posts";
 import { getLocale, t } from "../i18n";
 import { postPath } from "../core/urls";
-import type { Post, PostMedia } from "../core/types";
+import type { Post, PostMedia, PostPoll, UserCosmetics } from "../core/types";
 import { apiEndpoint } from "../core/http";
 
 export const ICONS = {
@@ -19,6 +24,7 @@ export const ICONS = {
   edit: '<svg class="action-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"></path><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L8 18l-4 1 1-4z"></path></svg>',
   trash:
     '<svg class="action-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"></path><path d="M8 6V4h8v2"></path><path d="M19 6l-1 15H6L5 6"></path><path d="M10 11v5"></path><path d="M14 11v5"></path></svg>',
+  pin: '<svg class="action-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 17v5"></path><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"></path></svg>',
   verified:
     '<svg class="verified" viewBox="0 0 24 24" aria-label="认证账号" role="img"><path fill="currentColor" d="M12 1.5l2.6 2 3.2-.4 1.2 3 3 1.2-.4 3.2 2 2.5-2 2.5.4 3.2-3 1.2-1.2 3-3.2-.4-2.6 2-2.6-2-3.2.4-1.2-3-3-1.2.4-3.2-2-2.5 2-2.5-.4-3.2 3-1.2 1.2-3 3.2.4z"></path><path class="verified-check" d="M10.7 15.9l-3-3 1.3-1.3 1.7 1.7 4.3-4.3 1.3 1.3z"></path></svg>',
 };
@@ -246,58 +252,181 @@ export function hidePanel(panel: HTMLElement): void {
   closingTimers.set(panel, timer);
 }
 
-export function renderRichText(value: string): DocumentFragment {
-  const fragment = document.createDocumentFragment();
-  // fk:// 是发帖时用来禁止自动链接的转义前缀：
-  // fk://https://example.com 会展示为 https://example.com，但保持纯文本。
-  const pattern =
-    /(fk:\/\/https?:\/\/[^\s<>"']+|https?:\/\/[^\s<>"']+|@[a-z0-9_]{2,20}|#[\p{L}\p{N}_]{1,50})/giu;
-  let lastIndex = 0;
-
-  for (const match of value.matchAll(pattern)) {
-    const index = match.index ?? 0;
-    if (index > lastIndex) {
-      fragment.append(document.createTextNode(value.slice(lastIndex, index)));
-    }
-
-    let token = match[0];
-    // 句尾标点不应成为 URL 的一部分，例如“见 https://example.com。”
-    const trailing =
-      token.match(/[.,!?;:，。！？；：)}\]》”’"']+$/u)?.[0] ?? "";
-    if (trailing) token = token.slice(0, -trailing.length);
-    if (!token) {
-      fragment.append(document.createTextNode(match[0]));
-      lastIndex = index + match[0].length;
-      continue;
-    }
-
-    if (token.startsWith("fk://")) {
-      fragment.append(document.createTextNode(token.slice("fk://".length)));
-      if (trailing) fragment.append(document.createTextNode(trailing));
-      lastIndex = index + match[0].length;
-      continue;
-    }
-
-    const link = el("a", "inline-link");
-    if (token.startsWith("http://") || token.startsWith("https://")) {
-      link.href = token;
-    } else if (token.startsWith("@")) {
-      const handle = token.slice(1);
-      link.href = `/user/${encodeURIComponent(handle)}`;
-      link.dataset.mention = handle;
-    } else {
-      const tag = token.slice(1);
-      link.href = `/?q=${encodeURIComponent(token)}`;
-      link.dataset.hashtag = tag;
-    }
-    link.textContent = token;
-    fragment.append(link);
-    if (trailing) fragment.append(document.createTextNode(trailing));
-    lastIndex = index + match[0].length;
+export function applyNameGradient(
+  node: HTMLElement,
+  cosmetics?: UserCosmetics | null,
+): void {
+  const grad = cosmetics?.nameGradient;
+  if (grad && grad !== "none") {
+    node.dataset.nameGradient = grad;
+  } else {
+    delete node.dataset.nameGradient;
   }
+}
 
-  if (lastIndex < value.length) {
-    fragment.append(document.createTextNode(value.slice(lastIndex)));
+/** 即時同步單張帖子卡片的置頂狀態（置頂徽章、高亮實心圖釘按鈕與微彈跳動效）。 */
+export function syncPostPinnedUI(
+  article: HTMLElement,
+  pinned: boolean,
+  animateIcon = false,
+): void {
+  article.classList.toggle("is-pinned-post", pinned);
+  const pinBtn = article.querySelector<HTMLButtonElement>(
+    '.action[data-action="pin"]',
+  );
+  if (pinBtn) {
+    pinBtn.classList.toggle("is-pinned", pinned);
+    const label = t(pinned ? "取消置顶" : "置顶到主页");
+    pinBtn.title = label;
+    pinBtn.setAttribute("aria-label", label);
+    pinBtn.setAttribute("aria-pressed", String(pinned));
+    if (animateIcon) {
+      pinBtn.classList.remove("is-pin-pop");
+      void pinBtn.offsetWidth;
+      pinBtn.classList.add("is-pin-pop");
+    }
+  }
+  const head = article.querySelector<HTMLElement>(".post-head");
+  if (!head) return;
+  const existingPill = head.querySelector<HTMLElement>(".post-pinned-pill");
+  if (pinned) {
+    if (!existingPill) {
+      const pill = el("span", "post-pinned-pill");
+      pill.textContent = t("置顶");
+      const meta = head.querySelector<HTMLElement>(".post-meta");
+      if (meta) meta.before(pill);
+      else head.append(pill);
+    }
+  } else {
+    existingPill?.remove();
+  }
+}
+
+/** 透過 FLIP + WAAPI 非線性緩動流暢重排帖子卡片位置（置頂滑向頂部、其餘卡片平滑讓位）。 */
+export function animateFlipReorder(
+  nodes: HTMLElement[],
+  mutateDom: () => void,
+  highlightNode?: HTMLElement | null,
+): void {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    mutateDom();
+    return;
+  }
+  const before = new Map<HTMLElement, DOMRect>();
+  for (const node of nodes) {
+    if (!node.isConnected || node.classList.contains("post-placeholder")) {
+      continue;
+    }
+    const rect = node.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) continue;
+    before.set(node, rect);
+  }
+  mutateDom();
+  for (const [node, first] of before) {
+    if (!node.isConnected) continue;
+    const last = node.getBoundingClientRect();
+    const dx = first.left - last.left;
+    const dy = first.top - last.top;
+    const isHighlight = node === highlightNode;
+    if (!isHighlight && Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+    if (isHighlight) {
+      node.style.position = "relative";
+      node.style.zIndex = "5";
+      const anim = node.animate(
+        [
+          {
+            transform: `translate3d(${dx}px, ${dy}px, 0) scale(0.985)`,
+          },
+          {
+            transform: `translate3d(${dx * 0.12}px, ${dy * 0.12}px, 0) scale(1.012)`,
+            offset: 0.62,
+          },
+          {
+            transform: "translate3d(0, 0, 0) scale(1)",
+          },
+        ],
+        {
+          duration: 540,
+          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+        },
+      );
+      void anim.finished
+        .catch(() => {})
+        .finally(() => {
+          node.style.position = "";
+          node.style.zIndex = "";
+        });
+    } else {
+      node.animate(
+        [
+          { transform: `translate3d(${dx}px, ${dy}px, 0)` },
+          { transform: "translate3d(0, 0, 0)" },
+        ],
+        {
+          duration: 480,
+          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+        },
+      );
+    }
+  }
+}
+
+export function renderRichText(
+  value: string,
+  allowMarkdown = false,
+): DocumentFragment {
+  const fragment = document.createDocumentFragment();
+  for (const token of tokenizeRichText(value, allowMarkdown)) {
+    if (token.kind === "text") {
+      fragment.append(document.createTextNode(token.value));
+      continue;
+    }
+    if (token.kind === "link") {
+      const link = el("a", "inline-link");
+      link.href = token.href;
+      link.textContent = token.label;
+      fragment.append(link);
+      continue;
+    }
+    if (token.kind === "mention") {
+      const link = el("a", "inline-link");
+      link.href = token.href;
+      link.dataset.mention = token.handle;
+      link.textContent = token.label;
+      fragment.append(link);
+      continue;
+    }
+    if (token.kind === "hashtag") {
+      const link = el("a", "inline-link");
+      link.href = token.href;
+      link.dataset.hashtag = token.tag;
+      link.textContent = token.label;
+      fragment.append(link);
+      continue;
+    }
+    if (token.kind === "bold") {
+      const strong = el("strong", "md-bold");
+      strong.textContent = token.value;
+      fragment.append(strong);
+      continue;
+    }
+    if (token.kind === "italic") {
+      const em = el("em", "md-italic");
+      em.textContent = token.value;
+      fragment.append(em);
+      continue;
+    }
+    if (token.kind === "code") {
+      const code = el("code", "md-code");
+      code.textContent = token.value;
+      fragment.append(code);
+      continue;
+    }
+    if (token.kind === "strike") {
+      const del = el("del", "md-strike");
+      del.textContent = token.value;
+      fragment.append(del);
+    }
   }
   return fragment;
 }
@@ -371,9 +500,26 @@ export function postHead(
   const head = el("header", "post-head");
   const name = el("span", "post-name");
   name.textContent = post.author.name;
+  applyNameGradient(name, post.author.cosmetics);
   head.append(name);
   if (post.author.verified)
     head.insertAdjacentHTML("beforeend", ICONS.verified);
+  if (post.author.cosmetics?.flair) {
+    const flair = el("span", "user-flair-pill");
+    flair.textContent = post.author.cosmetics.flair;
+    if (post.author.cosmetics.accentColor) {
+      flair.style.setProperty(
+        "--flair-accent",
+        post.author.cosmetics.accentColor,
+      );
+    }
+    head.append(flair);
+  }
+  if (post.pinned) {
+    const pinBadge = el("span", "post-pinned-pill");
+    pinBadge.textContent = t("置顶");
+    head.append(pinBadge);
+  }
   const meta = el("span", "post-meta");
   meta.textContent = postMetaText(post, timeMode);
   head.append(meta);
@@ -679,11 +825,18 @@ export function authorAvatar(
   name: string,
   className = "avatar",
   avatarUrl?: string | null,
+  cosmetics?: UserCosmetics | null,
 ): HTMLAnchorElement {
   const avatar = el("a", `${className} avatar-link`);
   avatar.dataset.handle = handle;
   avatar.href = `/user/${encodeURIComponent(handle)}`;
   avatar.setAttribute("style", avatarGradient(handle));
+  if (cosmetics?.frame && cosmetics.frame !== "none") {
+    avatar.dataset.avatarFrame = cosmetics.frame;
+    if (cosmetics.accentColor) {
+      avatar.style.setProperty("--frame-accent", cosmetics.accentColor);
+    }
+  }
   const fallback = el("span", "avatar-fallback");
   fallback.textContent = [...name.trim()][0]?.toLocaleUpperCase() ?? "?";
   const image = el("img", "avatar-image");
@@ -736,6 +889,154 @@ export function renderPostSource(post: Post, carousel = false): HTMLElement {
   return box;
 }
 
+export function renderPostPoll(postId: string, initial: PostPoll): HTMLElement {
+  const box = el("div", "post-poll");
+  let state = initial;
+  let voting = false;
+
+  const formatRemaining = (iso: string, expired: boolean): string => {
+    if (expired) return t("投票已截止");
+    const diff = Date.parse(iso) - Date.now();
+    if (!Number.isFinite(diff) || diff <= 0) return t("投票已截止");
+    const hours = Math.floor(diff / 3600_000);
+    if (hours >= 24) return t(`剩余 ${Math.ceil(hours / 24)} 天`);
+    if (hours >= 1) return t(`剩余 ${hours} 小时`);
+    return t(`剩余 ${Math.max(1, Math.ceil(diff / 60_000))} 分钟`);
+  };
+
+  const draw = () => {
+    const showResults = state.expired || state.viewerChoice !== null;
+    box.classList.toggle("has-results", showResults);
+
+    const list = el("div", "post-poll-options");
+    state.options.forEach((opt, idx) => {
+      const pct =
+        state.totalVotes > 0
+          ? Math.round((opt.votes / state.totalVotes) * 100)
+          : 0;
+      const isChosen = state.viewerChoice === idx;
+      const btn = el("button", `post-poll-opt${isChosen ? " is-chosen" : ""}`);
+      btn.type = "button";
+      btn.disabled = showResults || voting;
+
+      const fill = el("span", "post-poll-fill");
+      fill.style.width = showResults ? `${pct}%` : "0%";
+      const label = el("span", "post-poll-label");
+      label.textContent = isChosen ? `✓ ${opt.text}` : opt.text;
+      btn.append(fill, label);
+
+      if (showResults) {
+        const pctEl = el("span", "post-poll-pct");
+        pctEl.textContent = `${pct}%`;
+        btn.append(pctEl);
+      }
+
+      if (!showResults) {
+        btn.addEventListener("click", async (event) => {
+          event.stopPropagation();
+          if (voting) return;
+          voting = true;
+          draw();
+          try {
+            state = await votePostPoll(postId, idx);
+          } catch (error) {
+            showToast(
+              error instanceof Error ? error.message : "投票失败，请先登录",
+            );
+          } finally {
+            voting = false;
+            draw();
+          }
+        });
+      }
+      list.append(btn);
+    });
+
+    const foot = el("div", "post-poll-meta");
+    foot.textContent = `${t(`共 ${fmtCount(state.totalVotes)} 票`)} · ${formatRemaining(state.expiresAt, state.expired)}`;
+    box.replaceChildren(list, foot);
+  };
+
+  draw();
+  return box;
+}
+
+let linkPreviewObserver: IntersectionObserver | null = null;
+const pendingPreviewHosts = new WeakMap<HTMLElement, string>();
+
+export function renderLinkPreviewHost(url: string): HTMLElement {
+  const host = el("div", "post-link-preview-host");
+  host.hidden = true;
+  pendingPreviewHosts.set(host, url);
+
+  const hydrate = async () => {
+    const targetUrl = pendingPreviewHosts.get(host);
+    if (!targetUrl) return;
+    pendingPreviewHosts.delete(host);
+    const preview = await getLinkPreview(targetUrl);
+    if (!preview || !host.isConnected) return;
+
+    const card = el("a", "link-preview-card");
+    card.href = preview.url;
+    card.target = "_blank";
+    card.rel = "noopener noreferrer";
+    card.addEventListener("click", (e) => e.stopPropagation());
+
+    if (preview.image) {
+      const thumb = el("div", "link-preview-thumb");
+      const img = document.createElement("img");
+      img.src = preview.image;
+      img.alt = "";
+      img.loading = "lazy";
+      img.decoding = "async";
+      img.addEventListener("error", () => thumb.remove());
+      thumb.append(img);
+      card.append(thumb);
+    }
+
+    const info = el("div", "link-preview-body");
+    const site = el("span", "link-preview-site");
+    site.textContent = preview.siteName;
+    const title = el("strong", "link-preview-title");
+    title.textContent = preview.title;
+    info.append(site, title);
+    if (preview.description) {
+      const desc = el("p", "link-preview-desc");
+      desc.textContent = preview.description;
+      info.append(desc);
+    }
+    card.append(info);
+    host.replaceChildren(card);
+    host.hidden = false;
+  };
+
+  if (typeof IntersectionObserver !== "undefined") {
+    if (!linkPreviewObserver) {
+      linkPreviewObserver = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            const target = entry.target as HTMLElement;
+            linkPreviewObserver?.unobserve(target);
+            const targetUrl = pendingPreviewHosts.get(target);
+            if (targetUrl) {
+              target.dispatchEvent(new CustomEvent("fxter:hydrate-preview"));
+            }
+          }
+        },
+        { rootMargin: "200px 0px" },
+      );
+    }
+    host.addEventListener("fxter:hydrate-preview", () => void hydrate(), {
+      once: true,
+    });
+    linkPreviewObserver.observe(host);
+  } else {
+    void hydrate();
+  }
+  return host;
+}
+
 export function renderPost(
   post: Post,
   showFollow = true,
@@ -743,6 +1044,7 @@ export function renderPost(
 ): HTMLElement {
   const article = el("article", "post");
   article.dataset.postId = post.id;
+  if (post.pinned) article.classList.add("is-pinned-post");
   const permalink = el("a", "post-permalink");
   permalink.href = postPath(post);
   permalink.setAttribute("aria-label", `打开 ${post.author.name} 的帖子`);
@@ -758,17 +1060,52 @@ export function renderPost(
     post.author.name,
     "avatar",
     post.author.avatarUrl,
+    post.author.cosmetics,
   );
 
   const body = el("div", "post-body");
   body.append(postHead(post, "relative", showFollow));
 
+  const contentWrap = el("div", "post-content-inner");
   const text = el("p", "post-text");
-  text.append(renderRichText(post.text));
-  if (post.repostKind !== "repost") body.append(text);
-  if (post.repostKind) body.append(renderPostSource(post, carousel));
+  text.append(renderRichText(post.text, Boolean(post.author.verified)));
+  if (post.repostKind !== "repost") contentWrap.append(text);
+  if (post.repostKind) contentWrap.append(renderPostSource(post, carousel));
   if (post.media?.length && post.repostKind !== "repost")
-    body.append(postMedia(post, carousel));
+    contentWrap.append(postMedia(post, carousel));
+  if (post.poll && post.repostKind !== "repost")
+    contentWrap.append(renderPostPoll(post.id, post.poll));
+  const externalUrl =
+    post.repostKind !== "repost" ? extractFirstExternalUrl(post.text) : null;
+  if (externalUrl && !post.media?.length) {
+    contentWrap.append(renderLinkPreviewHost(externalUrl));
+  }
+
+  if (post.contentWarning && post.repostKind !== "repost") {
+    const cwBox = el("div", "post-cw-box is-collapsed");
+    const cwToggle = el("button", "post-cw-toggle");
+    cwToggle.type = "button";
+    const cwTag = el("span", "post-cw-tag");
+    cwTag.textContent = t("内容折叠");
+    const cwLabel = el("span", "post-cw-label");
+    cwLabel.textContent = post.contentWarning;
+    const cwHint = el("span", "post-cw-hint");
+    cwHint.textContent = t("点击展开");
+    cwToggle.append(cwTag, cwLabel, cwHint);
+    cwToggle.setAttribute("aria-expanded", "false");
+    cwToggle.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const collapsed = cwBox.classList.toggle("is-collapsed");
+      cwToggle.setAttribute("aria-expanded", String(!collapsed));
+      cwHint.textContent = t(collapsed ? "点击展开" : "收起");
+    });
+    const cwBody = el("div", "post-cw-body");
+    cwBody.append(contentWrap);
+    cwBox.append(cwToggle, cwBody);
+    body.append(cwBox);
+  } else {
+    body.append(contentWrap);
+  }
 
   const actions = el("footer", "actions");
   actions.append(
@@ -779,10 +1116,17 @@ export function renderPost(
     actionButton("share", ICONS.share, "分享", 0),
   );
   if (post.viewer?.isAuthor) {
+    const pin = actionButton(
+      "pin",
+      ICONS.pin,
+      post.pinned ? "取消置顶" : "置顶到主页",
+      0,
+    );
+    if (post.pinned) pin.classList.add("is-pinned");
     const edit = actionButton("edit", ICONS.edit, "编辑", 0);
     const remove = actionButton("delete", ICONS.trash, "删除", 0);
     remove.classList.add("is-danger");
-    actions.append(edit, remove);
+    actions.append(pin, edit, remove);
   }
   if (post.viewer?.reposted) {
     actions

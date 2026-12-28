@@ -1,5 +1,6 @@
 import { t } from "../i18n";
 import { hidePanel, showPanel } from "./dom";
+import { openPostPosterDialog } from "./poster";
 import type { Post } from "../core/types";
 import { postPath } from "../core/urls";
 
@@ -90,7 +91,11 @@ export function openPostShareMenu(
     );
     systemShare.disabled = !canUseSystemShare;
     const copyLink = shareMenuButton(t("复制链接"), t("复制这条帖子的网址"));
-    menu.append(systemShare, copyLink);
+    const posterBtn = shareMenuButton(
+      t("生成分享海报"),
+      t("导出 FXTeR 风格高清分享图"),
+    );
+    menu.append(systemShare, copyLink, posterBtn);
     document.body.append(menu);
     showPanel(menu);
 
@@ -160,6 +165,10 @@ export function openPostShareMenu(
 
     systemShare.addEventListener("click", () => void choose("share"));
     copyLink.addEventListener("click", () => void choose("copy"));
+    posterBtn.addEventListener("click", () => {
+      finish("shared");
+      void openPostPosterDialog(post);
+    });
     document.addEventListener("pointerdown", onPointerDown, true);
     document.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("resize", onViewportChange);

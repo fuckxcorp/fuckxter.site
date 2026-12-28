@@ -725,8 +725,7 @@
 
 .author-posts-more:hover,
 .author-posts-more:focus-visible {
-  background: #003d84;
-  color: #ffffff;
+  opacity: 0.85;
   transform: translateY(-1px);
   outline: none;
 }
@@ -754,7 +753,7 @@
 
 .author-post-item:hover,
 .author-post-item:focus-visible {
-  background: color-mix(in srgb, var(--color-bg) 92%, #003d84);
+  background: var(--color-bg-hover);
   transform: translateY(-1px);
   outline: none;
 }

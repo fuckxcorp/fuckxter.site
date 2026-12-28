@@ -1,3 +1,4 @@
+import { extractFirstExternalUrl } from "../../../shared/rich-text";
 import { confirmTranslated, getLocale, t } from "../i18n";
 import { navigate } from "astro:transitions/client";
 import {
@@ -22,6 +23,7 @@ import {
   actionButton,
   animateCountText,
   applyComicMediaLayout,
+  applyNameGradient,
   authorAvatar,
   createMediaNode,
   el,
@@ -32,6 +34,8 @@ import {
   observeInlineVideos,
   postShard,
   relativeTime,
+  renderLinkPreviewHost,
+  renderPostPoll,
   renderRichText,
   renderPostSource,
   setMediaImage,
@@ -55,6 +59,7 @@ import { rememberPost } from "../feed/history";
 import { emitLocalPostStats, subscribePostStats } from "../feed/live-stats";
 import { openPostShareMenu } from "../ui/share";
 import { openPostRepostMenu, quotePost } from "../ui/repost";
+import { attachMentionAutocomplete } from "../ui/mention-autocomplete";
 import { prepareMediaFilesForUpload } from "../ui/video-compressor";
 import type { Comment, Post, PostMedia } from "../core/types";
 import { parsePostPath, postPath, userPath } from "../core/urls";
@@ -118,6 +123,7 @@ function renderPostInfo(post: Post): HTMLElement {
     post.author.name,
     "avatar",
     post.author.avatarUrl,
+    post.author.cosmetics,
   );
   const who = el("div");
   const name = el("strong");
@@ -419,6 +425,7 @@ function threadAuthorLine(
   const who = el("div", "thread-who");
   const name = el("strong");
   name.textContent = author.name;
+  applyNameGradient(name, author.cosmetics);
   who.append(name);
   if (author.verified) who.insertAdjacentHTML("beforeend", ICONS.verified);
   const handle = el("span", "thread-handle");
@@ -442,21 +449,58 @@ function renderOriginPost(post: Post): HTMLElement {
     post.author.name,
     "avatar",
     post.author.avatarUrl,
+    post.author.cosmetics,
   );
   const body = el("div", "thread-body");
   body.append(threadAuthorLine(post.author, post.createdAt));
+
+  const contentWrap = el("div", "post-content-inner");
   const text = el("p", "thread-text");
-  text.append(renderRichText(post.text));
-  if (post.repostKind !== "repost") body.append(text);
-  if (post.repostKind) body.append(renderPostSource(post));
+  text.append(renderRichText(post.text, Boolean(post.author.verified)));
+  if (post.repostKind !== "repost") contentWrap.append(text);
+  if (post.repostKind) contentWrap.append(renderPostSource(post));
   if (post.media?.length && post.repostKind !== "repost") {
     const list = el("div", "media-list is-detail");
     applyComicMediaLayout(list, post.media.length, false);
     for (const item of post.media) {
       list.append(createMediaNode(item, "eager", false));
     }
-    body.append(list);
+    contentWrap.append(list);
   }
+  if (post.poll && post.repostKind !== "repost") {
+    contentWrap.append(renderPostPoll(post.id, post.poll));
+  }
+  const externalUrl =
+    post.repostKind !== "repost" ? extractFirstExternalUrl(post.text) : null;
+  if (externalUrl && !post.media?.length) {
+    contentWrap.append(renderLinkPreviewHost(externalUrl));
+  }
+
+  if (post.contentWarning && post.repostKind !== "repost") {
+    const cwBox = el("div", "post-cw-box is-collapsed");
+    const cwToggle = el("button", "post-cw-toggle");
+    cwToggle.type = "button";
+    const cwTag = el("span", "post-cw-tag");
+    cwTag.textContent = t("内容折叠");
+    const cwLabel = el("span", "post-cw-label");
+    cwLabel.textContent = post.contentWarning;
+    const cwHint = el("span", "post-cw-hint");
+    cwHint.textContent = t("点击展开");
+    cwToggle.append(cwTag, cwLabel, cwHint);
+    cwToggle.setAttribute("aria-expanded", "false");
+    cwToggle.addEventListener("click", () => {
+      const collapsed = cwBox.classList.toggle("is-collapsed");
+      cwToggle.setAttribute("aria-expanded", String(!collapsed));
+      cwHint.textContent = t(collapsed ? "点击展开" : "收起");
+    });
+    const cwBody = el("div", "post-cw-body");
+    cwBody.append(contentWrap);
+    cwBox.append(cwToggle, cwBody);
+    body.append(cwBox);
+  } else {
+    body.append(contentWrap);
+  }
+
   article.append(kind, avatar, body);
   return article;
 }
@@ -700,6 +744,7 @@ function renderThread(
     input.autocomplete = "off";
     input.placeholder = placeholder;
     input.setAttribute("aria-label", ariaLabel);
+    attachMentionAutocomplete(input);
     const count = el("span", "comment-count");
     count.textContent = `0 / ${MAX_COMMENT_CHARS}`;
     const submit = el("button", "primary-btn comment-submit reply-submit");

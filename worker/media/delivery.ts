@@ -1,4 +1,4 @@
-import { headerObjectKey } from "../accounts/avatar";
+import { headerObjectKey, profileBgObjectKey } from "../accounts/avatar";
 import { signedS3Request } from "../accounts/s3";
 import { usernameKey } from "../accounts/usernames";
 import { buildMediaAccessStatement } from "../posts/media-access";
@@ -96,6 +96,23 @@ export async function getHeader(
   const object = await env.MEDIA_CACHE.get(objectKey);
   if (!object) {
     throw new HttpError(404, "HEADER_NOT_FOUND", "主页头图不存在。");
+  }
+  return {
+    body: object.body,
+    contentType: object.httpMetadata?.contentType ?? "application/octet-stream",
+    size: object.size,
+    etag: object.etag,
+  };
+}
+
+export async function getProfileBg(
+  env: Env,
+  handle: string,
+): Promise<MediaSource> {
+  const objectKey = profileBgObjectKey(usernameKey(handle));
+  const object = await env.MEDIA_CACHE.get(objectKey);
+  if (!object) {
+    throw new HttpError(404, "PROFILE_BG_NOT_FOUND", "主页背景不存在。");
   }
   return {
     body: object.body,
@@ -332,9 +349,12 @@ export async function displayImage(
   source: MediaSource,
   width: number | null,
 ): Promise<MediaSource> {
-  if (width === null || isVideoContentType(source.contentType)) return source;
-  if (source.size > MAX_IMAGE_BYTES) {
-    throw new HttpError(413, "MEDIA_TOO_LARGE", "图片不能超过 30 MB。");
+  if (
+    width === null ||
+    isVideoContentType(source.contentType) ||
+    source.size > MAX_IMAGE_BYTES
+  ) {
+    return source;
   }
   let bytes: ArrayBuffer | undefined;
   let hash = source.etag;

@@ -1,8 +1,21 @@
-import type { Account, DmPolicy } from "../../shared/contracts";
+import type { Account, DmPolicy, ListVisibility } from "../../shared/contracts";
+import {
+  MAX_FREE_UPLOAD_BYTES,
+  MAX_POST_CHARS,
+  MAX_VERIFIED_POST_CHARS,
+  MAX_VERIFIED_UPLOAD_BYTES,
+} from "../../shared/rich-text";
 import { randomID, randomToken, sha256 } from "../shared/crypto";
 import { HttpError } from "../shared/http";
 import type { Env, SessionUserRow, UserRow } from "../shared/platform";
-import { buildAvatarUrl, buildHeaderUrl, headerExists } from "./avatar";
+import {
+  buildAvatarUrl,
+  buildHeaderUrl,
+  buildProfileBgUrl,
+  headerExists,
+  profileBgExists,
+} from "./avatar";
+import { hasVerifiedPerks, isTrialActive, parseCosmetics } from "./extras";
 
 const SESSION_COOKIE = "fk_session";
 const ADMIN_RETURN_COOKIE = "fk_admin_return";
@@ -55,11 +68,12 @@ export async function createSession(
   const token = randomToken();
   const tokenHash = await sha256(token);
   const now = Date.now();
+  const ua = (request.headers.get("User-Agent") ?? "").slice(0, 240) || null;
   await env.DB.prepare(
-    `INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?)`,
+    `INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at, user_agent)
+     VALUES (?, ?, ?, ?, ?, ?)`,
   )
-    .bind(randomID(), userId, tokenHash, now + ttlSeconds * 1000, now)
+    .bind(randomID(), userId, tokenHash, now + ttlSeconds * 1000, now, ua)
     .run();
   return sessionCookie(request, token, ttlSeconds, SESSION_COOKIE);
 }
@@ -266,8 +280,14 @@ export async function accountFromRow(
   env: Env,
   row: UserRow & { recovery_code_count?: number },
 ): Promise<Account> {
-  const [header, recoveryCount] = await Promise.all([
+  const trialActive = !row.verified && isTrialActive(row.trial_ends_at);
+  const effectiveVerified = hasVerifiedPerks(row);
+  const trialEligible = !row.verified && !row.trial_started_at;
+  const [header, profileBg, recoveryCount] = await Promise.all([
     headerExists(env, row.handle),
+    effectiveVerified
+      ? profileBgExists(env, row.handle)
+      : Promise.resolve(false),
     row.recovery_code_count !== undefined
       ? Promise.resolve(Number(row.recovery_code_count))
       : env.DB.prepare(
@@ -280,6 +300,17 @@ export async function accountFromRow(
   return {
     id: row.id,
     role: row.role === "admin" ? "admin" : "user",
+    verified: effectiveVerified,
+    trialActive,
+    trialEligible,
+    trialStartedAt: row.trial_started_at ?? null,
+    trialEndsAt: row.trial_ends_at ?? null,
+    postCharLimit: effectiveVerified ? MAX_VERIFIED_POST_CHARS : MAX_POST_CHARS,
+    maxUploadBytes: effectiveVerified
+      ? MAX_VERIFIED_UPLOAD_BYTES
+      : MAX_FREE_UPLOAD_BYTES,
+    cosmetics: parseCosmetics(row.cosmetics_json, effectiveVerified),
+    pinnedPostId: row.pinned_post_id ?? null,
     profile: {
       name: row.name,
       handle: row.handle,
@@ -300,9 +331,20 @@ export async function accountFromRow(
       updatedAt: row.updated_at,
       exists: Boolean(header),
     }),
+    profileBgUrl: buildProfileBgUrl({
+      handle: row.handle,
+      updatedAt: row.updated_at,
+      exists: Boolean(profileBg),
+    }),
     twoFactorEnabled: Boolean(row.two_factor_enabled),
     recoveryCodeCount: recoveryCount,
     dmPolicy: (row.dm_policy ?? "everyone") as DmPolicy,
+    followListVisibility: (row.follow_list_visibility ??
+      "everyone") as ListVisibility,
+    likesVisibility: (row.likes_visibility ?? "everyone") as ListVisibility,
+    onlineStatusVisibility: (row.online_status_visibility ??
+      "everyone") as ListVisibility,
+    dmReadReceipts: row.dm_read_receipts !== 0,
     createdAt: row.created_at,
   };
 }

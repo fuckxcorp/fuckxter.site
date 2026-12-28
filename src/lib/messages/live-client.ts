@@ -3,7 +3,10 @@ import { dmLiveSocketUrl } from "../api";
 export const DM_LIVE_EVENT = "fk:dm-live";
 
 export type DmLiveSignal =
-  { type: "sync" } | { type: "message"; from: string; fromId?: string };
+  | { type: "sync" }
+  | { type: "message"; from: string; fromId?: string }
+  | { type: "typing"; from: string; fromId?: string }
+  | { type: "read"; from: string; readAt?: string };
 
 /** 私信实时推送客户端：连接 /dm/live，自动指数退避重连，路由切换时自动释放。 */
 export function connectLiveMessages(root: HTMLElement): () => void {
@@ -36,7 +39,12 @@ export function connectLiveMessages(root: HTMLElement): () => void {
     next.addEventListener("message", (event) => {
       try {
         const signal = JSON.parse(String(event.data)) as DmLiveSignal;
-        if (signal.type === "message" && typeof signal.from === "string") {
+        if (
+          (signal.type === "message" ||
+            signal.type === "typing" ||
+            signal.type === "read") &&
+          typeof signal.from === "string"
+        ) {
           dispatch(signal);
         }
       } catch {

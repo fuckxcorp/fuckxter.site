@@ -1,5 +1,12 @@
 import type { Post, PostVisibility } from "../../shared/contracts";
-import { MAX_POST_CHARS, MAX_POST_MEDIA } from "../../shared/rich-text";
+import {
+  extractMentions,
+  MAX_POST_CHARS,
+  MAX_POST_MEDIA,
+  MAX_VERIFIED_POST_CHARS,
+} from "../../shared/rich-text";
+import { hasVerifiedPerks } from "../accounts/extras";
+import { normalizePollInput, savePostPoll } from "./polls";
 import { HttpError } from "../shared/http";
 import type { Env, PostRow } from "../shared/platform";
 import { usernameKey } from "../accounts/usernames";
@@ -164,16 +171,31 @@ export async function createPost(
   visibility: PostVisibility = "public",
   hdr = false,
   sourcePostId?: string,
+  contentWarningRaw?: string | null,
+  pollRaw?: unknown,
 ) {
   const cleanText = text.trim();
+  const contentWarning =
+    typeof contentWarningRaw === "string"
+      ? contentWarningRaw.replace(/\s+/g, " ").trim().slice(0, 80) || null
+      : null;
+  const poll = normalizePollInput(pollRaw);
   if (!cleanText && !sourcePostId) {
     throw new HttpError(400, "EMPTY_POST", "帖子内容不能为空。");
   }
-  if ([...cleanText].length > MAX_POST_CHARS) {
+  const authorRow = await env.DB.prepare(
+    "SELECT verified, trial_ends_at FROM users WHERE id = ? LIMIT 1",
+  )
+    .bind(authorId)
+    .first<{ verified: number; trial_ends_at?: string | null }>();
+  const charLimit = hasVerifiedPerks(authorRow ?? {})
+    ? MAX_VERIFIED_POST_CHARS
+    : MAX_POST_CHARS;
+  if ([...cleanText].length > charLimit) {
     throw new HttpError(
       400,
       "POST_TOO_LONG",
-      `帖子不能超过 ${MAX_POST_CHARS} 个字符。`,
+      `帖子不能超过 ${charLimit} 个字符。`,
     );
   }
   const now = new Date().toISOString();
@@ -226,15 +248,16 @@ export async function createPost(
     try {
       await env.DB.prepare(
         `INSERT INTO posts (
-           id, slug, author_id, text, media_json, visibility,
+           id, slug, author_id, text, content_warning, media_json, visibility,
            created_at, updated_at, source_post_id, repost_kind
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           id,
           id,
           authorId,
           cleanText,
+          contentWarning,
           mediaJson,
           visibility,
           now,
@@ -245,6 +268,42 @@ export async function createPost(
         .run();
       if (resolvedMediaIds.length) {
         await syncMediaReferences(env, "post", id, resolvedMediaIds);
+      }
+      if (poll) {
+        await savePostPoll(env, id, poll);
+      }
+      if (visibility !== "private") {
+        const mentioned = extractMentions(cleanText);
+        if (mentioned.length) {
+          const authorRow = await env.DB.prepare(
+            "SELECT handle, name FROM users WHERE id = ?",
+          )
+            .bind(authorId)
+            .first<{ handle: string; name: string }>();
+          const handleKeys = mentioned.map(usernameKey).filter(Boolean);
+          if (authorRow && handleKeys.length) {
+            const placeholders = handleKeys.map(() => "?").join(", ");
+            const targets = await env.DB.prepare(
+              `SELECT id FROM users WHERE handle_key IN (${placeholders}) AND deleted_at IS NULL AND id != ?`,
+            )
+              .bind(...handleKeys, authorId)
+              .all<{ id: string }>();
+            for (const target of targets.results ?? []) {
+              await createNotification(env, {
+                recipientId: target.id,
+                actorId: authorId,
+                type: "system",
+                postId: id,
+                eventKey: `mention:${id}:${target.id}`,
+                data: {
+                  title: `@${authorRow.handle} 在帖子中提到了你`,
+                  body: cleanText.slice(0, 100),
+                  href: `/post/${encodeURIComponent(authorRow.handle)}/${encodeURIComponent(id)}`,
+                },
+              });
+            }
+          }
+        }
       }
       return getPostByID(env, authorId, id);
     } catch (error) {
@@ -262,14 +321,23 @@ export async function updatePost(
   text: string,
   visibility?: PostVisibility,
   hdr?: boolean,
+  contentWarningRaw?: string | null,
 ) {
   const cleanText = text.trim();
   if (!cleanText) throw new HttpError(400, "EMPTY_POST", "帖子内容不能为空。");
-  if ([...cleanText].length > MAX_POST_CHARS) {
+  const editorRow = await env.DB.prepare(
+    "SELECT verified, trial_ends_at FROM users WHERE id = ? LIMIT 1",
+  )
+    .bind(userId)
+    .first<{ verified: number; trial_ends_at?: string | null }>();
+  const charLimit = hasVerifiedPerks(editorRow ?? {})
+    ? MAX_VERIFIED_POST_CHARS
+    : MAX_POST_CHARS;
+  if ([...cleanText].length > charLimit) {
     throw new HttpError(
       400,
       "POST_TOO_LONG",
-      `帖子不能超过 ${MAX_POST_CHARS} 个字符。`,
+      `帖子不能超过 ${charLimit} 个字符。`,
     );
   }
   const post = await env.DB.prepare(
@@ -299,20 +367,38 @@ export async function updatePost(
       mediaJson = JSON.stringify(Array.isArray(stored) ? media : media[0]);
     } catch {}
   }
+  const hasWarningUpdate = contentWarningRaw !== undefined;
+  const nextWarning = hasWarningUpdate
+    ? typeof contentWarningRaw === "string"
+      ? contentWarningRaw.replace(/\s+/g, " ").trim().slice(0, 80) || null
+      : null
+    : undefined;
   await env.DB.prepare(
     `UPDATE posts
      SET text = ?,
          visibility = COALESCE(?, visibility),
          media_json = COALESCE(?, media_json),
+         ${hasWarningUpdate ? "content_warning = ?," : ""}
          updated_at = ?
      WHERE id = ?`,
   )
     .bind(
-      cleanText,
-      visibility ?? null,
-      mediaJson,
-      new Date().toISOString(),
-      postId,
+      ...(hasWarningUpdate
+        ? [
+            cleanText,
+            visibility ?? null,
+            mediaJson,
+            nextWarning ?? null,
+            new Date().toISOString(),
+            postId,
+          ]
+        : [
+            cleanText,
+            visibility ?? null,
+            mediaJson,
+            new Date().toISOString(),
+            postId,
+          ]),
     )
     .run();
   return getPostByID(env, userId, postId);

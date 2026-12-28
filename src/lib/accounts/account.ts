@@ -6,7 +6,13 @@ import {
   type Language,
 } from "../i18n";
 import { navigate } from "astro:transitions/client";
-import { getAccount, signOut, stopImpersonation, type Account } from "./auth";
+import {
+  getAccount,
+  sendPresenceHeartbeat,
+  signOut,
+  stopImpersonation,
+  type Account,
+} from "./auth";
 import { getUnreadCounts } from "../api";
 import {
   avatarGradient,
@@ -378,6 +384,9 @@ export function mountAccountControls(
       } else if (open.dataset.accountOpen === "personalization") {
         closeAccountMenu();
         navigate("/settings/personalization");
+      } else if (open.dataset.accountOpen === "verified") {
+        closeAccountMenu();
+        navigate("/verified");
       } else if (open.dataset.accountOpen === "settings") {
         closeAccountMenu();
         navigate(account ? "/settings/profile" : "/settings/personalization");
@@ -412,16 +421,34 @@ export function mountAccountControls(
       if (isPanelOpen(submenu)) showPanel(submenu);
     }
   };
+  let lastHeartbeatAt = 0;
+  const pingPresence = (force = false) => {
+    if (!account || document.visibilityState === "hidden") return;
+    const now = Date.now();
+    if (!force && now - lastHeartbeatAt < 45_000) return;
+    lastHeartbeatAt = now;
+    void sendPresenceHeartbeat();
+  };
+  const onVisibilityChange = () => {
+    if (document.visibilityState === "visible") pingPresence();
+  };
+  const heartbeatTimer = window.setInterval(() => pingPresence(), 90_000);
+  document.addEventListener("visibilitychange", onVisibilityChange);
+
   window.addEventListener("resize", repositionSubmenus);
   renderAccountUI();
+  pingPresence(true);
 
   return {
     sync: () => {
       account = getAccount();
       renderAccountUI();
+      pingPresence();
     },
     dispose: () => {
       motion.dispose();
+      window.clearInterval(heartbeatTimer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("resize", repositionSubmenus);
       document.removeEventListener("click", onDocClick, true);
       document.removeEventListener("keydown", onMenuKeydown, true);

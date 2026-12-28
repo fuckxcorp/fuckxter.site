@@ -1,4 +1,5 @@
 import { escapeHtml } from "../../shared/rich-text";
+import { getOptionalUser } from "../accounts/security";
 import { getFollowUsers } from "../accounts/users";
 import { resolveApiOrigin, type Env } from "../shared/platform";
 import { ssrText } from "./ssr-i18n";
@@ -24,7 +25,8 @@ export async function withConnectionsPageHtml(
     const handle = decodeURIComponent(match[1]);
     const kind = match[2].toLowerCase() as "followers" | "following";
     const title = ssrText(locale, kind === "followers" ? "粉丝" : "关注");
-    const users = await getFollowUsers(env, handle, kind);
+    const viewer = await getOptionalUser(request, env);
+    const users = await getFollowUsers(env, handle, kind, viewer?.id ?? null);
     const apiOrigin = resolveApiOrigin(env, url);
     const timeLocale = locale === "vi-Hani" ? "vi-VN" : locale;
     const t = (key: string) => escapeHtml(ssrText(locale, key));

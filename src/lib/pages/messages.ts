@@ -7,6 +7,8 @@ import {
   markConversationRead,
   recallDirectMessage,
   sendDirectMessage,
+  sendTypingIndicator,
+  uploadMedia,
 } from "../api";
 import { hydrateSession } from "../accounts/auth";
 import {
@@ -28,6 +30,8 @@ import type {
   DirectMessage,
   FeedUser,
   MessageSuggestion,
+  PostMedia,
+  UserPresence,
 } from "../core/types";
 import {
   conversationPath,
@@ -76,14 +80,27 @@ function renderThreads(container: HTMLElement, threads: Conversation[]): void {
       row.setAttribute("aria-current", "page");
     }
 
-    row.append(avatarNode(thread.other, "thread-avatar"));
+    const avatarWrap = el("span", "thread-avatar-wrap");
+    avatarWrap.append(avatarNode(thread.other, "thread-avatar"));
+    if (thread.otherPresence?.online) {
+      const dot = el("span", "thread-online-dot");
+      dot.title = t("当前在线");
+      avatarWrap.append(dot);
+    }
+    row.append(avatarWrap);
 
     const body = el("span", "thread-body");
     const top = el("span", "thread-top");
     const name = el("strong");
     name.textContent = thread.other.name;
     const handle = el("small");
-    handle.textContent = `@${thread.other.handle}`;
+    handle.textContent = thread.otherPresence
+      ? thread.otherPresence.online
+        ? t("在线")
+        : thread.otherPresence.lastActiveAt
+          ? `${t("最近在线")} ${relativeTime(thread.otherPresence.lastActiveAt)}`
+          : `@${thread.other.handle}`
+      : `@${thread.other.handle}`;
     const time = el("time");
     time.textContent = relativeTime(
       thread.lastMessage?.createdAt ?? thread.lastMessageAt,
@@ -161,11 +178,64 @@ function quickStartChip(person: MessageSuggestion): HTMLElement {
   return chip;
 }
 
-function messageRow(message: DirectMessage): HTMLElement {
+function syncReadReceiptBadge(
+  row: HTMLElement,
+  message: DirectMessage,
+  showBadge: boolean,
+): void {
+  const existing = row.querySelector<HTMLElement>(".chat-read-status");
+  if (!showBadge) {
+    existing?.remove();
+    return;
+  }
+  const badge = existing ?? el("span", "chat-read-status is-read");
+  badge.textContent = t("已读");
+  if (message.readAt) {
+    badge.title = `${t("已读")} · ${relativeTime(message.readAt)}`;
+  } else {
+    badge.removeAttribute("title");
+  }
+  if (!existing) {
+    const foot = row.querySelector<HTMLElement>(".chat-foot");
+    const recall = foot?.querySelector<HTMLElement>(".chat-recall");
+    if (recall) recall.before(badge);
+    else foot?.append(badge);
+  }
+}
+
+function messageRow(
+  message: DirectMessage,
+  showReadBadge = false,
+): HTMLElement {
   const row = el("div", `chat-row ${message.mine ? "is-mine" : "is-theirs"}`);
   row.dataset.id = message.id;
-  const bubble = el("p", "chat-bubble");
-  bubble.textContent = message.body;
+  const wrap = el("div", "chat-bubble-wrap");
+  if (message.body) {
+    const bubble = el("p", "chat-bubble");
+    bubble.textContent = message.body;
+    wrap.append(bubble);
+  }
+  if (message.media?.length) {
+    const mediaBox = el("div", "chat-media-list");
+    for (const item of message.media) {
+      const a = el("a", "chat-media-link");
+      const src = item.url.startsWith("/") ? apiEndpoint(item.url) : item.url;
+      a.href = src;
+      a.target = "_blank";
+      a.rel = "noopener noreferrer";
+      const img = document.createElement("img");
+      img.className = "chat-media-img";
+      img.src =
+        item.contentType === "image/gif"
+          ? src
+          : `${src}${src.includes("?") ? "&" : "?"}preview=640`;
+      img.alt = item.alt || "图片";
+      img.loading = "lazy";
+      a.append(img);
+      mediaBox.append(a);
+    }
+    wrap.append(mediaBox);
+  }
   const foot = el("div", "chat-foot");
   const time = el("time", "chat-time");
   time.textContent = relativeTime(message.createdAt);
@@ -177,9 +247,8 @@ function messageRow(message: DirectMessage): HTMLElement {
     recall.textContent = t("撤回");
     foot.append(recall);
   }
-  const wrap = el("div", "chat-bubble-wrap");
-  wrap.append(bubble);
   row.append(wrap, foot);
+  syncReadReceiptBadge(row, message, showReadBadge);
   return row;
 }
 
@@ -187,6 +256,7 @@ function renderMessages(
   container: HTMLElement,
   messages: DirectMessage[],
   follow = false,
+  showReadReceipts = true,
 ): void {
   const top = container.scrollTop;
   const anchor = [...container.querySelectorAll<HTMLElement>(".chat-row")].find(
@@ -205,11 +275,23 @@ function renderMessages(
     ]),
   );
   for (const [id, node] of rows) if (!ids.has(id)) node.remove();
+  let lastReadMineId: string | null = null;
+  if (showReadReceipts) {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].mine && messages[i].read) {
+        lastReadMineId = messages[i].id;
+        break;
+      }
+    }
+  }
   let previous: HTMLElement | null = container.querySelector(".chat-more");
   for (const message of messages) {
-    const node = rows.get(message.id) ?? messageRow(message);
-    const body = node.querySelector<HTMLElement>(".chat-bubble")!;
-    if (body.textContent !== message.body) body.textContent = message.body;
+    const showBadge = lastReadMineId === message.id;
+    const node = rows.get(message.id) ?? messageRow(message, showBadge);
+    const body = node.querySelector<HTMLElement>(".chat-bubble");
+    if (body && body.textContent !== message.body)
+      body.textContent = message.body;
+    syncReadReceiptBadge(node, message, showBadge);
     if (
       previous
         ? previous.nextElementSibling !== node
@@ -257,7 +339,33 @@ async function mountConversation(
   const headHandle = root.querySelector<HTMLElement>(
     "[data-role=chat-handle]",
   )!;
+  const chatPresence = root.querySelector<HTMLElement>(
+    "[data-role=chat-presence]",
+  );
+  const chatPresenceText = root.querySelector<HTMLElement>(
+    "[data-role=chat-presence-text]",
+  );
   const backBtn = root.querySelector<HTMLButtonElement>("[data-role=back]")!;
+
+  let readReceiptsEnabled = true;
+  let currentPresence: UserPresence | null = null;
+  const syncChatPresence = (typingVisible = false) => {
+    if (!chatPresence || !chatPresenceText) return;
+    if (
+      typingVisible ||
+      !currentPresence ||
+      (!currentPresence.online && !currentPresence.lastActiveAt)
+    ) {
+      chatPresence.hidden = true;
+      chatPresence.classList.remove("is-online");
+      return;
+    }
+    chatPresence.hidden = false;
+    chatPresence.classList.toggle("is-online", currentPresence.online);
+    chatPresenceText.textContent = currentPresence.online
+      ? t("在线")
+      : `${t("最近在线")} ${relativeTime(currentPresence.lastActiveAt!)}`;
+  };
 
   threadsPanel.hidden = false;
   root.classList.add("has-conversation");
@@ -321,8 +429,15 @@ async function mountConversation(
     messages: DirectMessage[],
     follow = false,
     recent = true,
+    receipts?: boolean,
+    presence?: UserPresence | null,
   ) => {
     if (!root.isConnected) return;
+    if (receipts !== undefined) readReceiptsEnabled = receipts;
+    if (presence !== undefined) {
+      currentPresence = presence;
+      syncChatPresence(Boolean(typingBadge && !typingBadge.hidden));
+    }
     userLink.href = userPath(user.handle);
     profileLink.href = userPath(user.handle);
     fillAvatar(headAvatar, user);
@@ -353,6 +468,7 @@ async function mountConversation(
           a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
       ),
       follow || !initialized,
+      readReceiptsEnabled,
     );
     if (initialized && incoming && away && !follow) notice.hidden = false;
     if (follow) notice.hidden = true;
@@ -372,7 +488,14 @@ async function mountConversation(
         do {
           const update = await getConversation(handle, null, after);
           if (!root.isConnected) return;
-          applyConversation(update.user, update.messages, false, false);
+          applyConversation(
+            update.user,
+            update.messages,
+            false,
+            false,
+            update.readReceiptsEnabled,
+            update.userPresence,
+          );
           latestCursor = update.latestCursor ?? latestCursor;
           after = update.nextAfter ?? null;
           unread = update.unread;
@@ -385,7 +508,14 @@ async function mountConversation(
       if (!initialized) olderCursor = page.nextCursor ?? null;
       latestCursor = page.latestCursor ?? latestCursor;
       more.hidden = !olderCursor;
-      applyConversation(page.user, page.messages);
+      applyConversation(
+        page.user,
+        page.messages,
+        false,
+        true,
+        page.readReceiptsEnabled,
+        page.userPresence,
+      );
       canSend = page.canSend !== false;
       input.disabled = !canSend;
       input.placeholder = t(canSend ? "写点私信…" : "对方设置了私信权限");
@@ -411,12 +541,138 @@ async function mountConversation(
       }
     }
   };
+  const typingBadge = root.querySelector<HTMLElement>(
+    "[data-role=chat-typing]",
+  );
+  const attachBtn = root.querySelector<HTMLButtonElement>(
+    "[data-role=chat-attach]",
+  );
+  const mediaInput = root.querySelector<HTMLInputElement>(
+    "[data-role=chat-media-input]",
+  );
+  const mediaPreview = root.querySelector<HTMLElement>(
+    "[data-role=chat-media-preview]",
+  );
+  let pendingMedia: PostMedia[] = [];
+  let uploadingDmMedia = false;
+  let lastTypingSentAt = 0;
+  let typingHideTimer: number | undefined;
+
+  const renderDmPreview = () => {
+    if (!mediaPreview) return;
+    mediaPreview.hidden = pendingMedia.length === 0;
+    mediaPreview.replaceChildren(
+      ...pendingMedia.map((item) => {
+        const chip = el("div", "chat-media-chip");
+        const img = document.createElement("img");
+        const src = item.url.startsWith("/") ? apiEndpoint(item.url) : item.url;
+        img.src =
+          item.contentType === "image/gif"
+            ? src
+            : `${src}${src.includes("?") ? "&" : "?"}preview=640`;
+        img.alt = item.alt;
+        const rm = el("button", "chat-media-rm");
+        rm.type = "button";
+        rm.textContent = "×";
+        rm.addEventListener("click", () => {
+          pendingMedia = pendingMedia.filter((m) => m.id !== item.id);
+          renderDmPreview();
+          sendBtn.disabled =
+            !canSend ||
+            sending ||
+            uploadingDmMedia ||
+            (!input.value.trim() && pendingMedia.length === 0);
+        });
+        chip.append(img, rm);
+        return chip;
+      }),
+    );
+  };
+
+  attachBtn?.addEventListener("click", () => {
+    if (!canSend || uploadingDmMedia) return;
+    mediaInput?.click();
+  });
+
+  mediaInput?.addEventListener("change", async () => {
+    const files = [...(mediaInput.files ?? [])].slice(
+      0,
+      Math.max(0, 4 - pendingMedia.length),
+    );
+    mediaInput.value = "";
+    if (!files.length) return;
+    uploadingDmMedia = true;
+    setStatus("图片上传中…");
+    try {
+      for (const file of files) {
+        const uploaded = await uploadMedia(file);
+        pendingMedia.push(uploaded);
+      }
+      setStatus("");
+      renderDmPreview();
+      sendBtn.disabled =
+        !canSend ||
+        sending ||
+        (!input.value.trim() && pendingMedia.length === 0);
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "图片上传失败");
+    } finally {
+      uploadingDmMedia = false;
+    }
+  });
+
   root.addEventListener(LIVE_EVENT, (event) => {
     const signal = (event as CustomEvent<LiveSignal>).detail;
+    if (
+      signal.type === "typing" &&
+      signal.from.toLowerCase() === handle.toLowerCase()
+    ) {
+      if (typingBadge) {
+        typingBadge.hidden = false;
+        syncChatPresence(true);
+        window.clearTimeout(typingHideTimer);
+        typingHideTimer = window.setTimeout(() => {
+          typingBadge.hidden = true;
+          syncChatPresence(false);
+        }, 3500);
+      }
+      return;
+    }
+    if (
+      signal.type === "read" &&
+      signal.from.toLowerCase() === handle.toLowerCase()
+    ) {
+      if (!readReceiptsEnabled) return;
+      const readAt = signal.readAt ?? new Date().toISOString();
+      let changed = false;
+      for (const [id, msg] of stored) {
+        if (msg.mine && !msg.read) {
+          stored.set(id, { ...msg, read: true, readAt });
+          changed = true;
+        }
+      }
+      if (changed) {
+        renderMessages(
+          list,
+          [...stored.values()].sort(
+            (a, b) =>
+              a.createdAt.localeCompare(b.createdAt) ||
+              a.id.localeCompare(b.id),
+          ),
+          false,
+          readReceiptsEnabled,
+        );
+      }
+      return;
+    }
     if (
       signal.type === "sync" ||
       signal.from.toLowerCase() === handle.toLowerCase()
     ) {
+      if (typingBadge) {
+        typingBadge.hidden = true;
+        syncChatPresence(false);
+      }
       void load(true);
     }
   });
@@ -448,8 +704,16 @@ async function mountConversation(
 
   input.addEventListener("input", () => {
     syncSendState();
+    if (pendingMedia.length > 0 && canSend && !sending && !uploadingDmMedia) {
+      sendBtn.disabled = false;
+    }
     input.style.height = "auto";
     input.style.height = `${Math.min(input.scrollHeight, 128)}px`;
+    const now = Date.now();
+    if (canSend && input.value.trim() && now - lastTypingSentAt > 2500) {
+      lastTypingSentAt = now;
+      void sendTypingIndicator(handle).catch(() => {});
+    }
   });
   list.addEventListener("click", (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>(
@@ -497,21 +761,25 @@ async function mountConversation(
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const text = input.value.trim();
+    const mediaIDs = pendingMedia.map((m) => m.id);
     if (
       sending ||
+      uploadingDmMedia ||
       composing ||
       performance.now() - compositionEndedAt < 120 ||
-      !text ||
+      (!text && mediaIDs.length === 0) ||
       !canSend
     )
       return;
     sending = true;
     sendBtn.disabled = true;
     setStatus("发送中…");
-    void sendDirectMessage(handle, text)
+    void sendDirectMessage(handle, text, mediaIDs)
       .then((page) => {
         input.value = "";
         input.style.height = "";
+        pendingMedia = [];
+        renderDmPreview();
         setStatus("");
         latestCursor = page.latestCursor ?? latestCursor;
         applyConversation(page.user, page.messages, true);

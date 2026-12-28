@@ -1,3 +1,4 @@
+import { buildUserRssXml } from "../accounts/extras";
 import { getOptionalUser, requireUser } from "../accounts/security";
 import {
   getFollowUsers,
@@ -36,8 +37,9 @@ export const userRoutes: RouteHandler = async ({
   const action = parts[3];
 
   if ((action === "followers" || action === "following") && method === "GET") {
+    const user = await getOptionalUser(request, env);
     return json(
-      { users: await getFollowUsers(env, handle, action) },
+      { users: await getFollowUsers(env, handle, action, user?.id ?? null) },
       request,
       env,
     );
@@ -59,8 +61,22 @@ export const userRoutes: RouteHandler = async ({
     );
   }
 
+  if (action === "rss.xml" && method === "GET") {
+    const xml = await buildUserRssXml(env, handle, url.origin);
+    return new Response(xml, {
+      status: 200,
+      headers: {
+        "Content-Type": "application/rss+xml; charset=utf-8",
+        "Cache-Control": "public, max-age=180",
+      },
+    });
+  }
+
   if (action === "posts" && method === "GET") {
     const user = await getOptionalUser(request, env);
+    const tabParam = url.searchParams.get("tab");
+    const tab =
+      tabParam === "media" || tabParam === "likes" ? tabParam : "posts";
     return json(
       await getPostsByUserPage(
         env,
@@ -71,6 +87,7 @@ export const userRoutes: RouteHandler = async ({
         {
           query: url.searchParams.get("q"),
           before: url.searchParams.get("before"),
+          tab,
         },
       ),
       request,

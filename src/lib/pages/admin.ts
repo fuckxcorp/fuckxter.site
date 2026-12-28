@@ -12,13 +12,17 @@ import {
   adminRevokeUserSessions,
   adminUpdatePostVisibility,
   adminUpdateUser,
+  deleteAdminRedeemCode,
+  generateAdminRedeemCodes,
   getAdminAnnouncements,
   getAdminComments,
   getAdminMedia,
   getAdminOverview,
   getAdminPosts,
+  getAdminRedeemCodes,
   getAdminTrash,
   getAdminUsers,
+  saveAdminVerifiedConfig,
   sendAdminAnnouncement,
 } from "../api/admin";
 import { hydrateSession } from "../accounts/auth";
@@ -28,6 +32,7 @@ import type {
   AdminCommentItem,
   AdminMediaItem,
   AdminPostItem,
+  AdminRedeemCodeItem,
   AdminTrashCommentItem,
   AdminTrashPostItem,
   AdminTrashUserItem,
@@ -52,7 +57,8 @@ type AdminTab =
   | "comments"
   | "media"
   | "trash"
-  | "announcements";
+  | "announcements"
+  | "redeem";
 
 type TrashType = "posts" | "comments" | "users";
 
@@ -1117,6 +1123,191 @@ export function mountAdminPage(): void {
     }
   };
 
+  const redeemList = root.querySelector<HTMLElement>(
+    "[data-role=admin-redeem-list]",
+  );
+  const redeemTotal = root.querySelector<HTMLElement>(
+    "[data-role=redeem-total]",
+  );
+  const redeemGenForm = root.querySelector<HTMLFormElement>(
+    "[data-role=redeem-gen-form]",
+  );
+  const redeemDuration = root.querySelector<HTMLSelectElement>(
+    "[data-role=redeem-duration]",
+  );
+  const redeemCount = root.querySelector<HTMLInputElement>(
+    "[data-role=redeem-count]",
+  );
+  const redeemNote = root.querySelector<HTMLInputElement>(
+    "[data-role=redeem-note]",
+  );
+  const redeemGenStatus = root.querySelector<HTMLElement>(
+    "[data-role=redeem-gen-status]",
+  );
+  const verifiedConfigForm = root.querySelector<HTMLFormElement>(
+    "[data-role=verified-config-form]",
+  );
+  const verifiedSponsorUrl = root.querySelector<HTMLInputElement>(
+    "[data-role=verified-sponsor-url]",
+  );
+  const verifiedSponsorNote = root.querySelector<HTMLTextAreaElement>(
+    "[data-role=verified-sponsor-note]",
+  );
+  const verifiedConfigStatus = root.querySelector<HTMLElement>(
+    "[data-role=verified-config-status]",
+  );
+
+  const renderRedeemRow = (item: AdminRedeemCodeItem): HTMLElement => {
+    const row = el("article", "admin-row");
+    const main = el("div", "admin-row-main");
+    const head = el("div", "admin-row-head");
+    const codeEl = el("strong");
+    codeEl.textContent = item.code;
+    codeEl.style.fontFamily =
+      "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
+    const durTag = el("span", "admin-tag");
+    durTag.textContent =
+      item.durationDays === 0 ? t("永久蓝勾") : t(`${item.durationDays} 天`);
+    const statusTag = el("span", "admin-tag");
+    statusTag.textContent = item.redeemedByHandle
+      ? t(`已由 @${item.redeemedByHandle} 兑换`)
+      : t("未使用");
+    head.append(codeEl, durTag, statusTag);
+    const meta = el("div", "admin-row-meta");
+    meta.textContent = [
+      item.note || t("无备注"),
+      `${t("创建于")} ${relativeTime(item.createdAt)}`,
+      item.redeemedAt ? `${t("兑换于")} ${relativeTime(item.redeemedAt)}` : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    main.append(head, meta);
+
+    const actions = el("div", "admin-row-actions");
+    const copyBtn = el("button", "admin-btn");
+    copyBtn.type = "button";
+    const copySpan = el("span");
+    copySpan.textContent = t("复制");
+    copyBtn.append(copySpan);
+    copyBtn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(item.code);
+        showToast("兑换码已复制");
+      } catch {
+        showToast(item.code);
+      }
+    });
+    actions.append(copyBtn);
+
+    if (!item.redeemedByHandle) {
+      const delBtn = el("button", "admin-btn is-danger");
+      delBtn.type = "button";
+      const delSpan = el("span");
+      delSpan.textContent = t("删除");
+      delBtn.append(delSpan);
+      delBtn.addEventListener("click", async () => {
+        delBtn.disabled = true;
+        try {
+          await deleteAdminRedeemCode(item.code);
+          showToast("兑换码已删除");
+          await loadRedeem();
+        } catch (error) {
+          showToast(error instanceof Error ? error.message : "删除失败");
+          delBtn.disabled = false;
+        }
+      });
+      actions.append(delBtn);
+    }
+
+    row.append(main, actions);
+    return row;
+  };
+
+  const loadRedeem = async () => {
+    if (!redeemList) return;
+    redeemList.replaceChildren(emptyBox("正在加载…"));
+    try {
+      const data = await getAdminRedeemCodes();
+      if (verifiedSponsorUrl) {
+        verifiedSponsorUrl.value = data.config.sponsorUrl;
+      }
+      if (verifiedSponsorNote) {
+        verifiedSponsorNote.value = data.config.sponsorNote;
+      }
+      if (redeemTotal) {
+        const unused = data.codes.filter((c) => !c.redeemedByHandle).length;
+        redeemTotal.textContent = t(
+          `共 ${data.codes.length} 个（未兑换 ${unused} 个）`,
+        );
+      }
+      redeemList.replaceChildren(
+        ...(data.codes.length
+          ? data.codes.map(renderRedeemRow)
+          : [emptyBox("还没有生成过认证兑换码。")]),
+      );
+    } catch (error) {
+      redeemList.replaceChildren(
+        emptyBox(error instanceof Error ? error.message : "加载失败。"),
+      );
+    }
+  };
+
+  verifiedConfigForm?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (verifiedConfigStatus) verifiedConfigStatus.textContent = t("正在保存…");
+    try {
+      await saveAdminVerifiedConfig({
+        sponsorUrl: verifiedSponsorUrl?.value.trim() ?? "",
+        sponsorNote: verifiedSponsorNote?.value.trim() ?? "",
+      });
+      if (verifiedConfigStatus) {
+        verifiedConfigStatus.textContent = t("已保存 ✓ /verified 页面即时生效");
+      }
+    } catch (error) {
+      if (verifiedConfigStatus) {
+        verifiedConfigStatus.textContent =
+          error instanceof Error ? error.message : t("保存失败");
+      }
+    }
+  });
+
+  redeemGenForm?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (redeemGenStatus) redeemGenStatus.textContent = t("正在生成…");
+    try {
+      const count = Number(redeemCount?.value ?? "1") || 1;
+      const durationDays = Number(redeemDuration?.value ?? "0") || 0;
+      const note = redeemNote?.value.trim() ?? "";
+      const res = await generateAdminRedeemCodes({
+        count,
+        durationDays,
+        note,
+      });
+      const codeText = res.codes.map((c) => c.code).join("\n");
+      try {
+        await navigator.clipboard.writeText(codeText);
+        if (redeemGenStatus) {
+          redeemGenStatus.textContent = t(
+            `已生成 ${res.codes.length} 个兑换码并复制到剪贴板 ✓`,
+          );
+        }
+      } catch {
+        if (redeemGenStatus) {
+          redeemGenStatus.textContent = t(
+            `已生成 ${res.codes.length} 个兑换码 ✓`,
+          );
+        }
+      }
+      if (redeemNote) redeemNote.value = "";
+      await loadRedeem();
+    } catch (error) {
+      if (redeemGenStatus) {
+        redeemGenStatus.textContent =
+          error instanceof Error ? error.message : t("生成失败");
+      }
+    }
+  });
+
   const loadActiveTab = () => {
     if (activeTab === "overview") return loadOverview();
     if (activeTab === "posts") return loadPosts();
@@ -1124,6 +1315,7 @@ export function mountAdminPage(): void {
     if (activeTab === "comments") return loadComments();
     if (activeTab === "media") return loadMedia();
     if (activeTab === "trash") return loadTrash();
+    if (activeTab === "redeem") return loadRedeem();
     return loadAnnouncements();
   };
 

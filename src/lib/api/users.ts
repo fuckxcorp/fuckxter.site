@@ -84,3 +84,27 @@ export async function removeAvatar(): Promise<void> {
 export async function removeHeader(): Promise<void> {
   await apiRequest("/me/header", { method: "DELETE" });
 }
+
+export function uploadProfileBg(
+  file: File,
+  onProgress?: (percent: number) => void,
+): Promise<void> {
+  return xhrUpload({
+    url: apiEndpoint("/me/profile-bg"),
+    method: "PUT",
+    file,
+    withCredentials: true,
+    headers: {
+      Accept: "application/json",
+      "Content-Type": file.type,
+      "X-File-Name": encodeURIComponent(file.name),
+    },
+    onProgress,
+    networkErrorMessage: "全屏背景上传失败，请检查网络后重试。",
+    abortErrorMessage: "全屏背景上传已取消。",
+  });
+}
+
+export async function removeProfileBg(): Promise<void> {
+  await apiRequest("/me/profile-bg", { method: "DELETE" });
+}

@@ -684,14 +684,15 @@ export async function openVideoCompressor(file: File): Promise<File | null> {
 }
 
 /**
- * 批次檢查待上傳檔案：超過 30 MB 的影片自動引導開啟內建壓縮器；其餘直接放行。
+ * 批次檢查待上傳檔案：超過上限（免費用戶 30 MB / 認證用戶 100 MB）的影片自動引導開啟內建壓縮器；其餘直接放行。
  */
 export async function prepareMediaFilesForUpload(
   files: File[],
+  maxBytes = MAX_MEDIA_UPLOAD_BYTES,
 ): Promise<{ files: File[]; oversizedImage: boolean; cancelled: boolean }> {
   const ready: File[] = [];
   for (const file of files) {
-    if (file.size <= MAX_MEDIA_UPLOAD_BYTES) {
+    if (file.size <= maxBytes) {
       ready.push(file);
       continue;
     }

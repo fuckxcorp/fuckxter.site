@@ -10,6 +10,22 @@ import {
   updateProfile,
 } from "../accounts/accounts";
 import {
+  addMutedWord,
+  deleteMutedWord,
+  exportUserArchive,
+  getCreatorAnalytics,
+  listActiveSessions,
+  listMutedWords,
+  recordUserPresence,
+  redeemVerifiedCode,
+  revokeOtherSessions,
+  revokeUserSession,
+  setPinnedPost,
+  startFreeTrial,
+  updateListPrivacy,
+  updateUserCosmetics,
+} from "../accounts/extras";
+import {
   beginPasskeyRegistration,
   deletePasskey,
   finishPasskeyRegistration,
@@ -24,7 +40,12 @@ import {
   requireUser,
 } from "../accounts/security";
 import { clearAvatar, clearHeader } from "../accounts/users";
-import { uploadAvatar, uploadHeader } from "../media/upload";
+import {
+  clearProfileBg,
+  uploadAvatar,
+  uploadHeader,
+  uploadProfileBg,
+} from "../media/upload";
 import { countUnreadMessages } from "../messages/messages";
 import { getUnreadNotificationCount } from "../notifications/notifications";
 import { getSavedPosts } from "../posts/posts";
@@ -34,7 +55,7 @@ import {
   getStorageOptions,
   saveStorageConfig,
 } from "../posts/storage";
-import { json, readJson } from "../shared/http";
+import { corsHeaders, json, readJson } from "../shared/http";
 import { rateLimit } from "../shared/rate-limit";
 import { segment, stringFields, withCookie } from "../shared/router";
 import type { RouteHandler } from "../shared/router";
@@ -73,9 +94,16 @@ export const meRoutes: RouteHandler = async ({
   env,
   parts,
   method,
+  context,
 }) => {
   if (parts[1] !== "me") return null;
   const user = await requireUser(request, env);
+
+  if (parts.length === 3 && parts[2] === "heartbeat" && method === "POST") {
+    context.waitUntil(recordUserPresence(env, user.id));
+    return json({ ok: true }, request, env);
+  }
+
   if (!["GET", "HEAD"].includes(method)) {
     await rateLimit(env, `security:${user.id}`, 30, 600);
   }
@@ -90,6 +118,7 @@ export const meRoutes: RouteHandler = async ({
     );
 
   if (parts.length === 3 && parts[2] === "unread" && method === "GET") {
+    context.waitUntil(recordUserPresence(env, user.id));
     const [notifications, messages] = await Promise.all([
       getUnreadNotificationCount(env, user.id),
       countUnreadMessages(env, user.id),
@@ -122,6 +151,131 @@ export const meRoutes: RouteHandler = async ({
     const body = await readJson<{ policy?: unknown }>(request);
     await updateDmPolicy(env, user.id, body.policy);
     return currentAccount();
+  }
+
+  if (parts[2] === "privacy" && parts.length === 3 && method === "PATCH") {
+    const body = await readJson<{
+      followListVisibility?: unknown;
+      likesVisibility?: unknown;
+      onlineStatusVisibility?: unknown;
+      dmReadReceipts?: unknown;
+    }>(request);
+    await updateListPrivacy(env, user, body);
+    return currentAccount();
+  }
+
+  if (parts[2] === "pinned-post" && parts.length === 3 && method === "PUT") {
+    const body = await readJson<{ postId?: string | null }>(request);
+    return json(
+      await setPinnedPost(
+        env,
+        user,
+        typeof body.postId === "string" ? body.postId : null,
+      ),
+      request,
+      env,
+    );
+  }
+
+  if (parts[2] === "cosmetics" && parts.length === 3 && method === "PUT") {
+    const body = await readJson<Record<string, unknown>>(request);
+    const cosmetics = await updateUserCosmetics(env, user, body);
+    const account = await accountFromRow(env, await requireUser(request, env));
+    return json({ cosmetics, account }, request, env);
+  }
+
+  if (
+    parts[2] === "trial" &&
+    parts[3] === "start" &&
+    parts.length === 4 &&
+    method === "POST"
+  ) {
+    const trial = await startFreeTrial(env, user);
+    const account = await accountFromRow(env, await requireUser(request, env));
+    return json({ ...trial, account }, request, env);
+  }
+
+  if (parts[2] === "analytics" && parts.length === 3 && method === "GET") {
+    return json(
+      { analytics: await getCreatorAnalytics(env, user) },
+      request,
+      env,
+    );
+  }
+
+  if (parts[2] === "redeem" && parts.length === 3 && method === "POST") {
+    const body = await readJson<{ code?: unknown }>(request);
+    const result = await redeemVerifiedCode(env, user, body.code);
+    const account = await accountFromRow(env, await requireUser(request, env));
+    return json({ ...result, account }, request, env);
+  }
+
+  if (parts[2] === "sessions") {
+    if (parts.length === 3 && method === "GET") {
+      return json(
+        {
+          sessions: await listActiveSessions(env, user.id, user.session_id),
+        },
+        request,
+        env,
+      );
+    }
+    if (parts.length === 3 && method === "DELETE") {
+      return json(
+        await revokeOtherSessions(env, user.id, user.session_id),
+        request,
+        env,
+      );
+    }
+    if (parts.length === 4 && method === "DELETE") {
+      return json(
+        await revokeUserSession(
+          env,
+          user.id,
+          segment(parts, 3),
+          user.session_id,
+        ),
+        request,
+        env,
+      );
+    }
+  }
+
+  if (parts[2] === "muted-words") {
+    if (parts.length === 3 && method === "GET") {
+      return json({ words: await listMutedWords(env, user.id) }, request, env);
+    }
+    if (parts.length === 3 && method === "POST") {
+      const body = await readJson<{ word?: unknown }>(request);
+      return json(
+        { word: await addMutedWord(env, user.id, body.word) },
+        request,
+        env,
+        { status: 201 },
+      );
+    }
+    if (parts.length === 4 && method === "DELETE") {
+      return json(
+        await deleteMutedWord(env, user.id, segment(parts, 3)),
+        request,
+        env,
+      );
+    }
+  }
+
+  if (parts[2] === "export" && parts.length === 3 && method === "GET") {
+    const formatParam = new URL(request.url).searchParams.get("format");
+    const format = formatParam === "markdown" ? "markdown" : "json";
+    const archive = await exportUserArchive(env, user, format);
+    return new Response(archive.body, {
+      status: 200,
+      headers: {
+        ...corsHeaders(request, env),
+        "Content-Type": archive.contentType,
+        "Content-Disposition": `attachment; filename="${archive.filename}"`,
+        "Cache-Control": "no-store",
+      },
+    });
   }
 
   if (parts[2] === "email" && parts.length === 3 && method === "PUT") {
@@ -159,7 +313,7 @@ export const meRoutes: RouteHandler = async ({
     (method === "PUT" || method === "DELETE")
   ) {
     if (method === "PUT") {
-      await uploadAvatar(request, env, user.id, user.handle);
+      await uploadAvatar(request, env, user);
     } else {
       await clearAvatar(env, user);
     }
@@ -175,6 +329,19 @@ export const meRoutes: RouteHandler = async ({
       await uploadHeader(request, env, user.id, user.handle);
     } else {
       await clearHeader(env, user);
+    }
+    return currentAccount();
+  }
+
+  if (
+    parts[2] === "profile-bg" &&
+    parts.length === 3 &&
+    (method === "PUT" || method === "DELETE")
+  ) {
+    if (method === "PUT") {
+      await uploadProfileBg(request, env, user);
+    } else {
+      await clearProfileBg(env, user);
     }
     return currentAccount();
   }

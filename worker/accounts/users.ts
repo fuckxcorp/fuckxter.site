@@ -6,8 +6,10 @@ import { likePattern, normalizeSearch } from "../shared/search";
 import {
   buildAvatarUrl,
   buildHeaderUrl,
+  buildProfileBgUrl,
   headerExists,
   headerObjectKey,
+  profileBgExists,
 } from "./avatar";
 import {
   enqueueNotification as createNotification,
@@ -18,6 +20,13 @@ import {
   clearProfileCache,
   getCachedProfile,
 } from "./profile-cache";
+import {
+  canViewUserList,
+  getUserPresence,
+  hasVerifiedPerks,
+  normalizeListVisibility,
+  parseCosmetics,
+} from "./extras";
 
 interface ProfileRow {
   id: string;
@@ -32,6 +41,9 @@ interface ProfileRow {
   updated_at: string;
   avatar_media_id: string | null;
   avatar_key: string | null;
+  pinned_post_id?: string | null;
+  cosmetics_json?: string | null;
+  trial_ends_at?: string | null;
   deleted_at: string | null;
   post_count: number;
   follower_count: number;
@@ -39,6 +51,10 @@ interface ProfileRow {
   following: number;
   blocked: number;
   dm_policy: string;
+  follow_list_visibility?: string;
+  likes_visibility?: string;
+  last_active_at?: string | null;
+  online_status_visibility?: string;
   is_self: number;
   follows_viewer: number;
 }
@@ -89,12 +105,30 @@ function canMessageFrom(row: ProfileRow): boolean {
   return true;
 }
 
-function publicProfile(row: ProfileRow, headerUrl: string | null): UserProfile {
+function canViewListFrom(
+  row: ProfileRow,
+  policyRaw: string | undefined,
+): boolean {
+  if (row.is_self) return true;
+  if (row.deleted_at) return false;
+  const policy = normalizeListVisibility(policyRaw);
+  if (policy === "everyone") return true;
+  if (policy === "nobody") return false;
+  return Boolean(row.following && row.follows_viewer);
+}
+
+function publicProfile(
+  row: ProfileRow,
+  headerUrl: string | null,
+  profileBgUrl: string | null,
+  presence: UserProfile["presence"],
+): UserProfile {
+  const effectiveVerified = hasVerifiedPerks(row);
   return {
     id: row.id,
     handle: row.handle,
     name: row.name,
-    verified: Boolean(row.verified),
+    verified: effectiveVerified,
     bio: row.bio,
     region: row.region,
     gender: row.gender,
@@ -107,6 +141,10 @@ function publicProfile(row: ProfileRow, headerUrl: string | null): UserProfile {
       updatedAt: row.updated_at,
     }),
     headerUrl,
+    profileBgUrl,
+    pinnedPostId: row.pinned_post_id ?? null,
+    cosmetics: parseCosmetics(row.cosmetics_json, effectiveVerified),
+    presence,
     stats: {
       posts: Number(row.post_count),
       followers: Number(row.follower_count),
@@ -116,6 +154,8 @@ function publicProfile(row: ProfileRow, headerUrl: string | null): UserProfile {
       following: Boolean(row.following),
       blocked: Boolean(row.blocked),
       canMessage: canMessageFrom(row),
+      canViewFollows: canViewListFrom(row, row.follow_list_visibility),
+      canViewLikes: canViewListFrom(row, row.likes_visibility),
     },
     deleted: Boolean(row.deleted_at),
   };
@@ -128,7 +168,17 @@ export async function getUserProfile(
 ): Promise<UserProfile | null> {
   if (!viewerId) {
     const cached = await getCachedProfile<UserProfile>(env, handle);
-    if (cached) return cached;
+    if (cached) {
+      if (cached.presence) {
+        const livePresence = await getUserPresence(
+          env,
+          cached.id,
+          cached.presence.lastActiveAt,
+        );
+        return { ...cached, presence: livePresence };
+      }
+      return cached;
+    }
   }
   const row = await env.DB.prepare(
     `SELECT
@@ -143,6 +193,9 @@ export async function getUserProfile(
        u.created_at,
        u.avatar_media_id,
        u.avatar_key,
+       u.pinned_post_id,
+       u.cosmetics_json,
+       u.trial_ends_at,
        u.deleted_at,
        u.updated_at,
        (SELECT COUNT(*) FROM posts p
@@ -160,6 +213,10 @@ export async function getUserProfile(
          WHERE vb.blocker_id = ? AND vb.blocked_id = u.id
        ) AS blocked,
        u.dm_policy,
+       u.follow_list_visibility,
+       u.likes_visibility,
+       u.last_active_at,
+       u.online_status_visibility,
        (u.id = ?) AS is_self,
        EXISTS(
          SELECT 1 FROM follows back
@@ -178,13 +235,31 @@ export async function getUserProfile(
     )
     .first<ProfileRow>();
   if (!row) return null;
+  const canViewPresence =
+    !row.deleted_at && canViewListFrom(row, row.online_status_visibility);
+  const effectiveVerified = hasVerifiedPerks(row);
+  const [hasHeader, hasProfileBg, presence] = await Promise.all([
+    headerExists(env, row.handle),
+    effectiveVerified
+      ? profileBgExists(env, row.handle)
+      : Promise.resolve(false),
+    canViewPresence
+      ? getUserPresence(env, row.id, row.last_active_at ?? null)
+      : Promise.resolve(null),
+  ]);
   const profile = publicProfile(
     row,
     buildHeaderUrl({
       handle: row.handle,
       updatedAt: row.updated_at,
-      exists: await headerExists(env, row.handle),
+      exists: hasHeader,
     }),
+    buildProfileBgUrl({
+      handle: row.handle,
+      updatedAt: row.updated_at,
+      exists: hasProfileBg,
+    }),
+    presence,
   );
   if (!viewerId) await cacheProfile(env, row.handle, profile);
   return profile;
@@ -227,13 +302,28 @@ export async function getFollowUsers(
   env: Env,
   handle: string,
   kind: "followers" | "following",
+  viewerId: string | null = null,
 ): Promise<UserSummary[]> {
   const target = await env.DB.prepare(
-    "SELECT id FROM users WHERE handle_key = ? LIMIT 1",
+    "SELECT id, follow_list_visibility FROM users WHERE handle_key = ? LIMIT 1",
   )
     .bind(usernameKey(handle))
-    .first<{ id: string }>();
+    .first<{ id: string; follow_list_visibility: string | null }>();
   if (!target) return [];
+
+  const allowed = await canViewUserList(
+    env,
+    viewerId,
+    target.id,
+    target.follow_list_visibility,
+  );
+  if (!allowed) {
+    throw new HttpError(
+      403,
+      "FOLLOW_LIST_PRIVATE",
+      "对方隐藏了关注与粉丝列表。",
+    );
+  }
 
   const relation =
     kind === "followers" ? "u.id = f.follower_id" : "u.id = f.followee_id";

@@ -1,7 +1,9 @@
 import { MAX_DM_CHARS } from "../../shared/rich-text";
 import { buildAvatarUrl } from "../accounts/avatar";
+import { canViewUserList, getUserPresence } from "../accounts/extras";
 import { usernameKey } from "../accounts/usernames";
 import { isBlockedBetween } from "../accounts/users";
+import { parseMedia } from "../posts/queries";
 import { randomID } from "../shared/crypto";
 import { decodePairCursor, encodeCursor } from "../shared/cursor";
 import { HttpError } from "../shared/http";
@@ -19,6 +21,9 @@ interface PersonRow {
   avatar_key: string | null;
   avatar_media_id: string | null;
   updated_at: string;
+  last_active_at?: string | null;
+  online_status_visibility?: string;
+  dm_read_receipts?: number;
 }
 
 interface ThreadRow extends PersonRow {
@@ -28,11 +33,13 @@ interface ThreadRow extends PersonRow {
   last_sender_id: string | null;
   last_created_at: string | null;
   unread: number;
+  mutual: number;
 }
 
 interface MessageRow {
   id: string;
   body: string;
+  media_json?: string | null;
   sender_id: string;
   created_at: string;
   read_at: string | null;
@@ -49,7 +56,10 @@ const PERSON_COLUMNS = `
   o.verified,
   o.avatar_key,
   o.avatar_media_id,
-  o.updated_at
+  o.updated_at,
+  o.last_active_at,
+  o.online_status_visibility,
+  o.dm_read_receipts
 `;
 
 function serializePerson(row: PersonRow) {
@@ -190,7 +200,11 @@ export async function listConversations(env: Env, userId: string) {
          WHERE um.thread_id = t.id
            AND um.sender_id != ?
            AND um.read_at IS NULL
-       ) AS unread
+       ) AS unread,
+       (
+         EXISTS(SELECT 1 FROM follows f1 WHERE f1.follower_id = ? AND f1.followee_id = o.id)
+         AND EXISTS(SELECT 1 FROM follows f2 WHERE f2.follower_id = o.id AND f2.followee_id = ?)
+       ) AS mutual
      FROM dm_threads t
      JOIN users o
        ON o.id = CASE WHEN t.user_low_id = ? THEN t.user_high_id ELSE t.user_low_id END
@@ -205,12 +219,25 @@ export async function listConversations(env: Env, userId: string) {
      ORDER BY t.last_message_at DESC
      LIMIT ?`,
   )
-    .bind(userId, userId, userId, userId, THREAD_LIST_LIMIT)
+    .bind(userId, userId, userId, userId, userId, userId, THREAD_LIST_LIMIT)
     .all<ThreadRow>();
 
-  return (rows.results ?? []).map((row) => ({
+  const list = rows.results ?? [];
+  const presences = await Promise.all(
+    list.map((row) => {
+      const vis = row.online_status_visibility ?? "everyone";
+      const canSee =
+        vis === "everyone" || (vis === "mutual" && Boolean(row.mutual));
+      return canSee
+        ? getUserPresence(env, row.id, row.last_active_at ?? null)
+        : Promise.resolve(null);
+    }),
+  );
+
+  return list.map((row, i) => ({
     id: row.thread_id,
     other: serializePerson(row),
+    otherPresence: presences[i],
     lastMessageAt: row.last_message_at,
     unread: Number(row.unread ?? 0),
     lastMessage:
@@ -301,15 +328,35 @@ export async function getConversation(
     throw new HttpError(403, "BLOCKED", "你们之间存在拉黑关系，无法私信。");
   }
   const [low, high] = pairFor(userId, person.id);
-  const threadId = await findThreadID(env, low, high);
-  const page = threadId
-    ? await loadMessages(env, threadId, userId, before, after)
-    : { messages: [], nextCursor: null, latestCursor: null, nextAfter: null };
+  const [threadId, selfRow, canViewPresence] = await Promise.all([
+    findThreadID(env, low, high),
+    env.DB.prepare("SELECT dm_read_receipts FROM users WHERE id = ? LIMIT 1")
+      .bind(userId)
+      .first<{ dm_read_receipts?: number }>(),
+    canViewUserList(env, userId, person.id, person.online_status_visibility),
+  ]);
+  const readReceiptsEnabled =
+    selfRow?.dm_read_receipts !== 0 && person.dm_read_receipts !== 0;
+  const [page, gate, userPresence] = await Promise.all([
+    threadId
+      ? loadMessages(env, threadId, userId, before, after, readReceiptsEnabled)
+      : Promise.resolve({
+          messages: [],
+          nextCursor: null,
+          latestCursor: null,
+          nextAfter: null,
+        }),
+    dmGate(env, userId, person.id),
+    canViewPresence
+      ? getUserPresence(env, person.id, person.last_active_at ?? null)
+      : Promise.resolve(null),
+  ]);
   const messages = page.messages;
-  const gate = await dmGate(env, userId, person.id);
 
   return {
     user: serializePerson(person),
+    userPresence,
+    readReceiptsEnabled,
     ...page,
     unread: messages.filter((message) => !message.mine && !message.read).length,
     canSend: gate.allowed,
@@ -324,11 +371,12 @@ async function loadMessages(
   userId: string,
   before: string | null,
   after: string | null,
+  readReceiptsEnabled = true,
 ) {
   const cursor = before || after;
   const values = cursor ? decodePairCursor(cursor) : null;
   const rows = await env.DB.prepare(
-    `SELECT id, body, sender_id, created_at, read_at FROM dm_messages
+    `SELECT id, body, media_json, sender_id, created_at, read_at FROM dm_messages
     WHERE thread_id = ? ${values ? `AND (created_at, id) ${after ? ">" : "<"} (?, ?)` : ""}
     ORDER BY created_at ${after ? "ASC" : "DESC"}, id ${after ? "ASC" : "DESC"} LIMIT ?`,
   )
@@ -340,13 +388,19 @@ async function loadMessages(
   const first = selected[0];
   const last = selected.at(-1);
   return {
-    messages: selected.map((row) => ({
-      id: row.id,
-      body: row.body,
-      createdAt: row.created_at,
-      mine: row.sender_id === userId,
-      read: row.read_at !== null,
-    })),
+    messages: selected.map((row) => {
+      const mine = row.sender_id === userId;
+      const showReceipt = !mine || readReceiptsEnabled;
+      return {
+        id: row.id,
+        body: row.body,
+        media: parseMedia(row.media_json ?? null),
+        createdAt: row.created_at,
+        mine,
+        read: showReceipt ? row.read_at !== null : false,
+        readAt: showReceipt ? row.read_at : null,
+      };
+    }),
     nextCursor:
       !after && more && first ? encodeCursor(first.created_at, first.id) : null,
     latestCursor: last ? encodeCursor(last.created_at, last.id) : after,
@@ -361,9 +415,10 @@ export async function sendMessage(
   handle: string,
   text: string,
   scheduleBackground: (promise: Promise<unknown>) => void,
+  mediaIDs: string[] = [],
 ) {
   const body = text.trim();
-  if (!body) {
+  if (!body && mediaIDs.length === 0) {
     throw new HttpError(400, "EMPTY_MESSAGE", "私信内容不能为空。");
   }
   if ([...body].length > MAX_DM_CHARS) {
@@ -371,6 +426,41 @@ export async function sendMessage(
       400,
       "MESSAGE_TOO_LONG",
       `私信内容不能超过 ${MAX_DM_CHARS} 个字。`,
+    );
+  }
+  if (mediaIDs.length > 4) {
+    throw new HttpError(400, "TOO_MANY_MEDIA", "单条私信最多发送 4 张图片。");
+  }
+
+  let mediaJson: string | null = null;
+  if (mediaIDs.length) {
+    const media = await Promise.all(
+      mediaIDs.map((mediaID) =>
+        env.DB.prepare(
+          `SELECT id, original_name, content_type, byte_size
+           FROM media_objects
+           WHERE id = ? AND owner_id = ? AND status = 'ready'`,
+        )
+          .bind(mediaID, sender.id)
+          .first<{
+            id: string;
+            original_name: string;
+            content_type: string;
+            byte_size: number;
+          }>(),
+      ),
+    );
+    if (media.some((item) => !item)) {
+      throw new HttpError(400, "INVALID_MEDIA", "媒体不存在或不属于该用户。");
+    }
+    mediaJson = JSON.stringify(
+      media.map((item) => ({
+        id: item!.id,
+        url: `/media/${encodeURIComponent(item!.id)}`,
+        alt: item!.original_name,
+        contentType: item!.content_type,
+        byteSize: Number(item!.byte_size),
+      })),
     );
   }
 
@@ -415,9 +505,9 @@ export async function sendMessage(
   const messageId = randomID();
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO dm_messages (id, thread_id, sender_id, body, created_at)
-       VALUES (?, ?, ?, ?, ?)`,
-    ).bind(messageId, threadId, sender.id, body, now),
+      `INSERT INTO dm_messages (id, thread_id, sender_id, body, media_json, created_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).bind(messageId, threadId, sender.id, body, mediaJson, now),
     env.DB.prepare(
       "UPDATE dm_threads SET last_message_at = ? WHERE id = ?",
     ).bind(now, threadId),
@@ -455,7 +545,11 @@ export async function sendMessage(
         eventKey: `message:${messageId}`,
         data: {
           title: "新私信",
-          body: body.length > 80 ? `${body.slice(0, 80)}…` : body,
+          body: body
+            ? body.length > 80
+              ? `${body.slice(0, 80)}…`
+              : body
+            : "[图片/GIF]",
           handle: sender.handle,
         },
       }).catch((error: unknown) => {
@@ -465,10 +559,25 @@ export async function sendMessage(
     ]),
   );
 
-  const page = await loadMessages(env, threadId, sender.id, null, null);
+  const selfRow = await env.DB.prepare(
+    "SELECT dm_read_receipts FROM users WHERE id = ? LIMIT 1",
+  )
+    .bind(sender.id)
+    .first<{ dm_read_receipts?: number }>();
+  const readReceiptsEnabled =
+    selfRow?.dm_read_receipts !== 0 && person.dm_read_receipts !== 0;
+  const page = await loadMessages(
+    env,
+    threadId,
+    sender.id,
+    null,
+    null,
+    readReceiptsEnabled,
+  );
   const messages = page.messages;
   return {
     user: serializePerson(person),
+    readReceiptsEnabled,
     ...page,
     unread: messages.filter((message) => !message.mine && !message.read).length,
   };
@@ -476,19 +585,41 @@ export async function sendMessage(
 
 export async function markConversationRead(
   env: Env,
-  userId: string,
+  reader: { id: string; handle: string; dm_read_receipts?: number },
   handle: string,
+  scheduleBackground?: (promise: Promise<unknown>) => void,
 ): Promise<void> {
   const person = await findPerson(env, handle);
-  const [low, high] = pairFor(userId, person.id);
+  const [low, high] = pairFor(reader.id, person.id);
   const threadId = await findThreadID(env, low, high);
   if (!threadId) return;
-  await env.DB.prepare(
+  const now = new Date().toISOString();
+  const result = await env.DB.prepare(
     `UPDATE dm_messages SET read_at = ?
      WHERE thread_id = ? AND sender_id != ? AND read_at IS NULL`,
   )
-    .bind(new Date().toISOString(), threadId, userId)
+    .bind(now, threadId, reader.id)
     .run();
+  const changed = Number(result.meta?.changes ?? 0);
+  const bothAllowReceipts =
+    reader.dm_read_receipts !== 0 && person.dm_read_receipts !== 0;
+  if (changed > 0 && bothAllowReceipts && env.DM_HUB) {
+    const push = env.DM_HUB.get(env.DM_HUB.idFromName(person.id))
+      .fetch(
+        new Request("https://dm-hub/publish", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: "read",
+            from: reader.handle,
+            readAt: now,
+          }),
+        }),
+      )
+      .catch(() => {});
+    if (scheduleBackground) scheduleBackground(push);
+    else await push;
+  }
 }
 
 export async function recallMessage(
@@ -541,12 +672,20 @@ export async function recallMessage(
       .run();
   }
 
+  const selfRow = await env.DB.prepare(
+    "SELECT dm_read_receipts FROM users WHERE id = ? LIMIT 1",
+  )
+    .bind(userId)
+    .first<{ dm_read_receipts?: number }>();
+  const readReceiptsEnabled =
+    selfRow?.dm_read_receipts !== 0 && person.dm_read_receipts !== 0;
   const page = latest
-    ? await loadMessages(env, threadId, userId, null, null)
+    ? await loadMessages(env, threadId, userId, null, null, readReceiptsEnabled)
     : { messages: [], nextCursor: null, latestCursor: null, nextAfter: null };
   const messages = page.messages;
   return {
     user: serializePerson(person),
+    readReceiptsEnabled,
     ...page,
     unread: messages.filter((message) => !message.mine && !message.read).length,
   };

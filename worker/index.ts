@@ -5,6 +5,7 @@ import {
   type Language,
 } from "../shared/locales";
 import { purgeDeletedAccounts } from "./accounts/accounts";
+import { buildUserRssXml } from "./accounts/extras";
 import { handleQueue } from "./jobs";
 import { DirectMessageHub } from "./messages/live";
 import { withConnectionsPageHtml } from "./pages/connections-page";
@@ -37,6 +38,7 @@ import type { RouteHandler } from "./shared/router";
 export { DirectMessageHub };
 
 const POST_ASSET_PATH = /^\/post\/([^/]+)\/([^/]+)\/?$/i;
+const USER_RSS_PATH = /^\/user\/([^/]+)\/rss\.xml$/i;
 const USER_ASSET_PATH = /^\/user\/([^/]+)\/?$/i;
 const MESSAGE_ASSET_PATH = /^\/messages\/([^/]+)\/?$/i;
 const CONNECTIONS_ASSET_PATH = /^\/user\/([^/]+)\/(followers|following)\/?$/i;
@@ -45,6 +47,7 @@ const PRETTY_ASSET_PATHS = new Set([
   "/connections",
   "/admin",
   "/help",
+  "/verified",
   "/login",
   "/notice",
   "/saved",
@@ -308,6 +311,7 @@ function resolveApiRequestPath(url: URL, env: Env): string | null {
     lower.startsWith("/media/") ||
     lower.startsWith("/avatars/") ||
     lower.startsWith("/headers/") ||
+    lower.startsWith("/backgrounds/") ||
     lower.startsWith("/users/");
 
   return isDedicatedApiPath ? pathname : null;
@@ -320,6 +324,25 @@ export default {
     context: ExecutionContext,
   ): Promise<Response> {
     const url = new URL(request.url);
+    const rssMatch = USER_RSS_PATH.exec(url.pathname);
+    if (rssMatch && (request.method === "GET" || request.method === "HEAD")) {
+      try {
+        const xml = await buildUserRssXml(
+          env,
+          decodeURIComponent(rssMatch[1]),
+          url.origin,
+        );
+        return new Response(request.method === "HEAD" ? null : xml, {
+          status: 200,
+          headers: {
+            "Content-Type": "application/rss+xml; charset=utf-8",
+            "Cache-Control": "public, max-age=180",
+          },
+        });
+      } catch (error) {
+        return errorResponse(error, request, env);
+      }
+    }
     const apiPath = resolveApiRequestPath(url, env);
 
     if (apiPath !== null) {

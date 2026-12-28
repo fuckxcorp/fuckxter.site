@@ -1,3 +1,10 @@
+import {
+  deleteRedeemCode,
+  generateRedeemCodes,
+  getVerifiedStoreConfig,
+  listRedeemCodes,
+  setVerifiedStoreConfig,
+} from "../accounts/extras";
 import { requireAdmin, startImpersonation } from "../accounts/security";
 import {
   adminBatchDeleteComments,
@@ -212,6 +219,48 @@ export const adminRoutes: RouteHandler = async ({
         status: 201,
       });
     }
+  }
+
+  if (parts[2] === "redeem-codes") {
+    if (parts.length === 3 && method === "GET") {
+      const [codes, config] = await Promise.all([
+        listRedeemCodes(env),
+        getVerifiedStoreConfig(env),
+      ]);
+      return json({ codes, config }, request, env);
+    }
+    if (parts.length === 3 && method === "POST") {
+      const body = await readJson<{
+        count?: unknown;
+        durationDays?: unknown;
+        note?: unknown;
+      }>(request);
+      return json(
+        { codes: await generateRedeemCodes(env, admin.id, body) },
+        request,
+        env,
+        { status: 201 },
+      );
+    }
+    if (parts.length === 4 && method === "DELETE") {
+      return json(await deleteRedeemCode(env, segment(parts, 3)), request, env);
+    }
+  }
+
+  if (
+    parts[2] === "verified-config" &&
+    parts.length === 3 &&
+    method === "PUT"
+  ) {
+    const body = await readJson<{
+      sponsorUrl?: unknown;
+      sponsorNote?: unknown;
+    }>(request);
+    return json(
+      { config: await setVerifiedStoreConfig(env, body) },
+      request,
+      env,
+    );
   }
 
   return null;

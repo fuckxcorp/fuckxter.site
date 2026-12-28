@@ -5,7 +5,9 @@ import type {
   FeedPage,
   FeedTab,
   LikeResult,
+  LinkPreview,
   Post,
+  PostPoll,
   RepostResult,
   SearchResult,
   UserPostPage,
@@ -28,10 +30,23 @@ export function createPost(
   mediaIDs?: string[],
   visibility: Post["visibility"] = "public",
   hdr = false,
+  extras?: {
+    contentWarning?: string | null;
+    poll?: { options: string[]; durationHours?: number } | null;
+  },
 ): Promise<Post> {
   return apiRequest<Post>("/posts", {
     method: "POST",
-    body: JSON.stringify({ text, mediaIDs, visibility, hdr }),
+    body: JSON.stringify({
+      text,
+      mediaIDs,
+      visibility,
+      hdr,
+      ...(extras?.contentWarning
+        ? { contentWarning: extras.contentWarning }
+        : {}),
+      ...(extras?.poll ? { poll: extras.poll } : {}),
+    }),
   });
 }
 
@@ -40,11 +55,45 @@ export function updatePost(
   text: string,
   visibility?: Post["visibility"],
   hdr?: boolean,
+  contentWarning?: string | null,
 ): Promise<Post> {
   return apiRequest<Post>(`/posts/${encodeURIComponent(id)}`, {
     method: "PATCH",
-    body: JSON.stringify({ text, visibility, hdr }),
+    body: JSON.stringify({
+      text,
+      visibility,
+      hdr,
+      ...(contentWarning !== undefined ? { contentWarning } : {}),
+    }),
   });
+}
+
+export async function votePostPoll(
+  postId: string,
+  optionIndex: number,
+): Promise<PostPoll> {
+  const response = await apiRequest<{ poll: PostPoll }>(
+    `/posts/${encodeURIComponent(postId)}/vote`,
+    {
+      method: "POST",
+      body: JSON.stringify({ optionIndex }),
+    },
+  );
+  return response.poll;
+}
+
+const linkPreviewCache = new Map<string, Promise<LinkPreview | null>>();
+
+export function getLinkPreview(url: string): Promise<LinkPreview | null> {
+  const existing = linkPreviewCache.get(url);
+  if (existing) return existing;
+  const req = apiRequest<{ preview: LinkPreview | null }>(
+    `/posts/link-preview?${buildQuery({ url })}`,
+  )
+    .then((res) => res.preview)
+    .catch(() => null);
+  linkPreviewCache.set(url, req);
+  return req;
 }
 
 export async function deletePost(id: string): Promise<void> {
@@ -121,7 +170,7 @@ export async function getPostByPath(
 export function getUserPostPage(
   handle: string,
   cursor: string | null = null,
-  options?: { q?: string; before?: string },
+  options?: { q?: string; before?: string; tab?: "posts" | "media" | "likes" },
 ): Promise<UserPostPage> {
   return apiRequest<UserPostPage>(
     `/users/${encodeURIComponent(handle)}/posts?${buildQuery({
@@ -129,6 +178,7 @@ export function getUserPostPage(
       limit: "12",
       q: options?.q || null,
       before: options?.before || null,
+      tab: options?.tab && options.tab !== "posts" ? options.tab : null,
     })}`,
   );
 }

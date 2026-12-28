@@ -77,6 +77,11 @@ export interface UserRow {
   avatar_media_id: string | null;
   avatar_key: string | null;
   dm_policy: string;
+  follow_list_visibility?: string;
+  likes_visibility?: string;
+  last_active_at?: string | null;
+  online_status_visibility?: string;
+  dm_read_receipts?: number;
   totp_secret: string | null;
   pending_totp_secret: string | null;
   pending_totp_session: string | null;
@@ -84,6 +89,10 @@ export interface UserRow {
   two_factor_enabled: number;
   role?: string;
   suspended_at?: string | null;
+  pinned_post_id?: string | null;
+  cosmetics_json?: string | null;
+  trial_started_at?: string | null;
+  trial_ends_at?: string | null;
   deleted_at: string | null;
   created_at: string;
   updated_at: string;
@@ -100,6 +109,7 @@ export interface PostRow {
   id: string;
   slug: string;
   text: string;
+  content_warning?: string | null;
   media_json: string | null;
   created_at: string;
   visibility?: string;
@@ -110,6 +120,9 @@ export interface PostRow {
   author_avatar_media_id: string | null;
   author_avatar_key: string | null;
   author_updated_at: string;
+  author_pinned_post_id?: string | null;
+  author_cosmetics_json?: string | null;
+  author_trial_ends_at?: string | null;
   reply_count: number;
   repost_count: number;
   like_count: number;

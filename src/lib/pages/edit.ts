@@ -21,12 +21,13 @@ onPageReady(() => {
   const hdrInput = hdrWrap.querySelector<HTMLInputElement>("input")!;
   const save = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
   let post: Post | null = null;
+  let maxChars = 1000;
   let busy = false;
   let hdrChanged = false;
   const sync = () => {
     const length = [...input.value].length;
-    count.textContent = `${length} / 1000`;
-    save.disabled = busy || !input.value.trim() || length > 1000;
+    count.textContent = `${length} / ${maxChars}`;
+    save.disabled = busy || !input.value.trim() || length > maxChars;
   };
   root
     .querySelector("[data-role=back]")!
@@ -76,6 +77,8 @@ onPageReady(() => {
         status.append(login);
         return;
       }
+      maxChars = account.postCharLimit ?? 1000;
+      input.maxLength = maxChars;
       post = await getPostByPath(parsed.handle, parsed.slug);
       if (!post?.viewer?.isAuthor) throw new Error("只能编辑自己发布的帖子。");
       input.value = post.text;

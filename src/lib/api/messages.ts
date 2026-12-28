@@ -26,13 +26,24 @@ export function getConversation(
 export function sendDirectMessage(
   handle: string,
   text: string,
+  mediaIDs?: string[],
 ): Promise<ConversationPage> {
   return apiRequest<ConversationPage>(
     `/dm/threads/${encodeURIComponent(handle)}`,
     {
       method: "POST",
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({
+        text,
+        ...(mediaIDs?.length ? { mediaIDs } : {}),
+      }),
     },
+  );
+}
+
+export function sendTypingIndicator(handle: string): Promise<{ ok: true }> {
+  return apiRequest<{ ok: true }>(
+    `/dm/threads/${encodeURIComponent(handle)}/typing`,
+    { method: "POST" },
   );
 }
 

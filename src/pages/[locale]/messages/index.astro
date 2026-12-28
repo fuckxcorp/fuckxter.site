@@ -85,7 +85,16 @@ export function getStaticPaths() {
             <span class="avatar chat-avatar" data-role="chat-avatar"></span>
             <span class="chat-meta">
               <strong data-role="chat-name"></strong>
-              <small data-role="chat-handle"></small>
+              <span class="chat-subline">
+                <small data-role="chat-handle"></small>
+                <span class="chat-presence" data-role="chat-presence" hidden>
+                  <span class="chat-presence-dot" aria-hidden="true"></span>
+                  <span data-role="chat-presence-text"></span>
+                </span>
+                <span class="chat-typing" data-role="chat-typing" hidden>
+                  正在输入…
+                </span>
+              </span>
             </span>
           </a>
           <a class="chat-profile" data-role="chat-profile" href="#">
@@ -95,7 +104,42 @@ export function getStaticPaths() {
 
         <div class="chat-messages" data-role="chat-messages"></div>
 
+        <div
+          class="chat-media-preview"
+          data-role="chat-media-preview"
+          hidden
+        ></div>
         <form class="chat-composer" data-role="chat-form" novalidate>
+          <button
+            type="button"
+            class="chat-attach-btn"
+            data-role="chat-attach"
+            aria-label="发送图片或 GIF"
+            title="发送图片或 GIF"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              width="18"
+              height="18"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="3" y="3" width="18" height="18" rx="3"></rect>
+              <circle cx="8.5" cy="8.5" r="1.5"></circle>
+              <path d="m21 15-5-5L5 21"></path>
+            </svg>
+          </button>
+          <input
+            type="file"
+            data-role="chat-media-input"
+            accept="image/jpeg,image/png,image/gif,image/webp,image/avif"
+            multiple
+            hidden
+          />
           <textarea
             class="chat-input"
             data-role="chat-input"

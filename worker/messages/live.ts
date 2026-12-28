@@ -4,6 +4,18 @@ interface MessageSignal {
   fromId?: string;
 }
 
+interface TypingSignal {
+  type: "typing";
+  from: string;
+  fromId?: string;
+}
+
+interface ReadSignal {
+  type: "read";
+  from: string;
+  readAt?: string;
+}
+
 interface PostStatsSignal {
   type: "post_stats";
   postId: string;
@@ -13,12 +25,16 @@ interface PostStatsSignal {
   views?: number;
 }
 
-type HubSignal = MessageSignal | PostStatsSignal;
+type HubSignal = MessageSignal | TypingSignal | ReadSignal | PostStatsSignal;
 
 function isValidSignal(signal: unknown): signal is HubSignal {
   if (!signal || typeof signal !== "object") return false;
   const record = signal as Record<string, unknown>;
-  if (record.type === "message") {
+  if (
+    record.type === "message" ||
+    record.type === "typing" ||
+    record.type === "read"
+  ) {
     return typeof record.from === "string";
   }
   if (record.type === "post_stats") {

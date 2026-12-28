@@ -5,11 +5,13 @@ import type {
   AdminMediaItem,
   AdminOverview,
   AdminPostItem,
+  AdminRedeemCodeItem,
   AdminTrashCommentItem,
   AdminTrashPostItem,
   AdminTrashUserItem,
   AdminUserItem,
   PostVisibility,
+  VerifiedStoreConfig,
 } from "../core/types";
 import { buildQuery } from "./upload";
 
@@ -211,6 +213,39 @@ export function sendAdminAnnouncement(payload: {
 }): Promise<{ sent: number; announcement: AdminAnnouncementItem }> {
   return apiRequest("/admin-api/announcements", {
     method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getAdminRedeemCodes(): Promise<{
+  codes: AdminRedeemCodeItem[];
+  config: VerifiedStoreConfig;
+}> {
+  return apiRequest("/admin-api/redeem-codes");
+}
+
+export function generateAdminRedeemCodes(payload: {
+  count: number;
+  durationDays: number;
+  note: string;
+}): Promise<{ codes: AdminRedeemCodeItem[] }> {
+  return apiRequest("/admin-api/redeem-codes", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function deleteAdminRedeemCode(code: string): Promise<{ ok: true }> {
+  return apiRequest(`/admin-api/redeem-codes/${encodeURIComponent(code)}`, {
+    method: "DELETE",
+  });
+}
+
+export function saveAdminVerifiedConfig(
+  payload: VerifiedStoreConfig,
+): Promise<{ config: VerifiedStoreConfig }> {
+  return apiRequest("/admin-api/verified-config", {
+    method: "PUT",
     body: JSON.stringify(payload),
   });
 }

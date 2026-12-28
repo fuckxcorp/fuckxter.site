@@ -1,0 +1,18 @@
+{
+  "name": "FXTeR",
+  "short_name": "FXTeR",
+  "description": "开放、轻量的社交时间线平台，支持斜切漫画分镜、视频压缩、通行密钥与自定义主题。",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#003d84",
+  "icons": [
+    {
+      "src": "/fuckxter_logo.avif",
+      "sizes": "512x512",
+      "type": "image/avif",
+      "purpose": "any"
+    }
+  ]
+}

@@ -1,4 +1,10 @@
-import { headerObjectKey } from "../accounts/avatar";
+import { isAnimatedImageBytes } from "../../shared/image-anim";
+import {
+  MAX_FREE_UPLOAD_BYTES,
+  MAX_VERIFIED_UPLOAD_BYTES,
+} from "../../shared/rich-text";
+import { headerObjectKey, profileBgObjectKey } from "../accounts/avatar";
+import { hasVerifiedPerks } from "../accounts/extras";
 import { clearProfileCache } from "../accounts/profile-cache";
 import {
   presignS3Put,
@@ -11,7 +17,8 @@ import { randomID, randomToken } from "../shared/crypto";
 import { HttpError } from "../shared/http";
 import type { Env, MediaRow } from "../shared/platform";
 
-export const MAX_IMAGE_BYTES = 30 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = MAX_FREE_UPLOAD_BYTES;
+export const MAX_VERIFIED_MEDIA_BYTES = MAX_VERIFIED_UPLOAD_BYTES;
 const ALLOWED_IMAGES = new Set([
   "image/jpeg",
   "image/png",
@@ -164,17 +171,21 @@ function mediaJson(row: MediaRow) {
 async function readUploadBody(
   request: Request,
   allowVideo: boolean,
+  maxBytes = MAX_IMAGE_BYTES,
 ): Promise<{
   bytes: ArrayBuffer;
   contentType: string;
   originalName: string;
 }> {
+  const maxMb = Math.round(maxBytes / (1024 * 1024));
   const contentLength = Number(request.headers.get("Content-Length") ?? "0");
-  if (contentLength > MAX_IMAGE_BYTES) {
+  if (contentLength > maxBytes) {
     throw new HttpError(
       413,
       "MEDIA_TOO_LARGE",
-      allowVideo ? "媒体文件不能超过 30 MB。" : "图片不能超过 30 MB。",
+      allowVideo
+        ? `媒体文件不能超过 ${maxMb} MB。`
+        : `图片不能超过 ${maxMb} MB。`,
     );
   }
   const reader = request.body?.getReader();
@@ -186,12 +197,14 @@ async function readUploadBody(
         const { done, value } = await reader.read();
         if (done) break;
         size += value.byteLength;
-        if (size > MAX_IMAGE_BYTES) {
+        if (size > maxBytes) {
           await reader.cancel();
           throw new HttpError(
             413,
             "MEDIA_TOO_LARGE",
-            allowVideo ? "媒体文件不能超过 30 MB。" : "图片不能超过 30 MB。",
+            allowVideo
+              ? `媒体文件不能超过 ${maxMb} MB。`
+              : `图片不能超过 ${maxMb} MB。`,
           );
         }
         chunks.push(value);
@@ -229,10 +242,16 @@ async function readUploadBody(
   };
 }
 
-export async function uploadMedia(request: Request, env: Env, userId: string) {
+export async function uploadMedia(
+  request: Request,
+  env: Env,
+  userId: string,
+  maxBytes = MAX_IMAGE_BYTES,
+) {
   const { bytes, contentType, originalName } = await readUploadBody(
     request,
     true,
+    maxBytes,
   );
 
   const requestedConfigId =
@@ -376,6 +395,7 @@ export async function finalizeMediaUpload(
     contentType?: string;
     storageConfigId?: string | null;
   },
+  maxBytes = MAX_IMAGE_BYTES,
 ) {
   const objectKey = input.objectKey?.trim() ?? "";
   const existing = await env.DB.prepare(
@@ -409,8 +429,13 @@ export async function finalizeMediaUpload(
       "无法获取已上传媒体的大小。",
     );
   }
-  if (size > MAX_IMAGE_BYTES) {
-    throw new HttpError(413, "MEDIA_TOO_LARGE", "媒体文件不能超过 30 MB。");
+  const maxMb = Math.round(maxBytes / (1024 * 1024));
+  if (size > maxBytes) {
+    throw new HttpError(
+      413,
+      "MEDIA_TOO_LARGE",
+      `媒体文件不能超过 ${maxMb} MB。`,
+    );
   }
   const { response } = await signedS3Request(config, "GET", objectKey);
   if (!response.ok) {
@@ -426,6 +451,7 @@ export async function finalizeMediaUpload(
       duplex: "half",
     } as RequestInit),
     true,
+    maxBytes,
   );
   const compatibleIsoVideo =
     (contentType === "video/mp4" &&
@@ -483,10 +509,23 @@ export async function finalizeMediaUpload(
 export async function uploadAvatar(
   request: Request,
   env: Env,
-  userId: string,
-  handle: string,
+  user: {
+    id: string;
+    handle: string;
+    verified?: number;
+    trial_ends_at?: string | null;
+  },
 ): Promise<string> {
+  const { id: userId, handle } = user;
   const { bytes, contentType } = await readUploadBody(request, false);
+  const animated = isAnimatedImageBytes(new Uint8Array(bytes));
+  if (animated && !hasVerifiedPerks(user)) {
+    throw new HttpError(
+      403,
+      "VERIFIED_REQUIRED",
+      "动态头像（GIF / APNG / 动态 WebP）仅限蓝勾认证或 7 天免费试用期内使用。",
+    );
+  }
   const objectKey = `avatars/${handle}.avif`;
   const current = await env.DB.prepare(
     "SELECT avatar_key FROM users WHERE id = ?",
@@ -529,6 +568,46 @@ export async function uploadHeader(
     .run();
   await clearProfileCache(env, handle);
   return `/headers/${encodeURIComponent(handle)}`;
+}
+
+export async function uploadProfileBg(
+  request: Request,
+  env: Env,
+  user: {
+    id: string;
+    handle: string;
+    verified: number;
+    trial_ends_at?: string | null;
+  },
+): Promise<string> {
+  if (!hasVerifiedPerks(user)) {
+    throw new HttpError(
+      403,
+      "VERIFIED_REQUIRED",
+      "自定义全屏个人主页背景仅限蓝勾认证或免费试用期内使用。",
+    );
+  }
+  const { bytes, contentType } = await readUploadBody(request, false);
+  const objectKey = profileBgObjectKey(user.handle);
+  await env.MEDIA_CACHE.put(objectKey, bytes, {
+    httpMetadata: { contentType },
+  });
+  await env.DB.prepare("UPDATE users SET updated_at = ? WHERE id = ?")
+    .bind(new Date().toISOString(), user.id)
+    .run();
+  await clearProfileCache(env, user.handle);
+  return `/backgrounds/${encodeURIComponent(user.handle)}`;
+}
+
+export async function clearProfileBg(
+  env: Env,
+  user: { id: string; handle: string },
+): Promise<void> {
+  await env.MEDIA_CACHE.delete(profileBgObjectKey(user.handle));
+  await env.DB.prepare("UPDATE users SET updated_at = ? WHERE id = ?")
+    .bind(new Date().toISOString(), user.id)
+    .run();
+  await clearProfileCache(env, user.handle);
 }
 
 export async function moveAvatar(

@@ -90,7 +90,7 @@ function renderOriginPost(post: Post, origin: string, locale: string): string {
     `</div>`,
     `<time datetime="${escapeHtml(post.createdAt)}">${escapeHtml(formatTime(post.createdAt, locale))}</time>`,
     `</header>`,
-    `<p class="thread-text">${renderRichTextHtml(post.text)}</p>`,
+    `<p class="thread-text">${renderRichTextHtml(post.text, Boolean(post.author.verified))}</p>`,
     media,
     `</div>`,
     `</article>`,

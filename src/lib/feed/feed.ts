@@ -29,9 +29,13 @@ import {
 import {
   getAccount,
   requestAuthentication,
+  setPinnedPost,
   toFeedUser,
 } from "../accounts/auth";
+import { hydrateMutedWords, isPostMuted } from "../core/muted-words";
+import { attachMentionAutocomplete } from "../ui/mention-autocomplete";
 import {
+  animateFlipReorder,
   authorAvatar,
   disposePostMedia,
   avatarGradient,
@@ -47,6 +51,7 @@ import {
   setMediaVideo,
   showToast,
   statusRow,
+  syncPostPinnedUI,
   updateActionCount,
 } from "../ui/dom";
 import { ApiError, apiEndpoint } from "../core/http";
@@ -73,7 +78,9 @@ import type {
 import { dismissHomeSplash } from "../ui/splash";
 import { postPath, userPath } from "../core/urls";
 
-const MAX_CHARS = MAX_POST_CHARS;
+const getMaxChars = () => getAccount()?.postCharLimit ?? MAX_POST_CHARS;
+const getMaxUploadBytes = () =>
+  getAccount()?.maxUploadBytes ?? 30 * 1024 * 1024;
 const MAX_MEDIA = MAX_POST_MEDIA;
 
 const COLUMN_STORAGE_KEY = "fk_columns";
@@ -605,7 +612,7 @@ export function mountFeed(container: HTMLElement): FeedControls {
     composerBtn.disabled =
       !account ||
       composerLength === 0 ||
-      composerLength > MAX_CHARS ||
+      composerLength > getMaxChars() ||
       uploadingMedia;
     composerInput.placeholder = t(
       account ? "有什么新鲜事？" : "注册后才能发帖",
@@ -886,7 +893,7 @@ export function mountFeed(container: HTMLElement): FeedControls {
     ensureLayout();
     const isInitialBatch = orderedPosts.length === 0;
     const nodes = posts
-      .filter((post) => !postsById.has(post.id))
+      .filter((post) => !postsById.has(post.id) && !isPostMuted(post))
       .map((post, index) => {
         const node = renderPost(post, true, true);
         // 首屏前两条带图帖优先加载封面图，直接拉高 LCP 而不改任何布局与视觉
@@ -1745,6 +1752,71 @@ export function mountFeed(container: HTMLElement): FeedControls {
       return;
     }
 
+    if (action === "pin") {
+      if (!post.viewer?.isAuthor) return;
+      button.disabled = true;
+      const nextPin = post.pinned ? null : post.id;
+      try {
+        await setPinnedPost(nextPin);
+        invalidateFeedCache();
+        for (const item of postsById.values()) {
+          if (item.author.handle === post.author.handle) {
+            item.pinned = item.id === nextPin;
+          }
+        }
+        const pinnedArticle = article;
+        animateFlipReorder(
+          orderedPosts,
+          () => {
+            for (const node of orderedPosts) {
+              const item = node.dataset.postId
+                ? postsById.get(node.dataset.postId)
+                : undefined;
+              if (item && item.author.handle === post.author.handle) {
+                syncPostPinnedUI(
+                  node,
+                  Boolean(item.pinned),
+                  node === pinnedArticle,
+                );
+              }
+            }
+            const idx = orderedPosts.indexOf(pinnedArticle);
+            if (idx >= 0) {
+              orderedPosts.splice(idx, 1);
+              if (nextPin) {
+                orderedPosts.unshift(pinnedArticle);
+              } else {
+                const targetTime = post.createdAt;
+                let insertAt = orderedPosts.findIndex((node) => {
+                  const other = node.dataset.postId
+                    ? postsById.get(node.dataset.postId)
+                    : undefined;
+                  return other && !other.pinned && other.createdAt < targetTime;
+                });
+                if (insertAt < 0) insertAt = orderedPosts.length;
+                orderedPosts.splice(insertAt, 0, pinnedArticle);
+              }
+              if (columns.length === 1) {
+                const frag = document.createDocumentFragment();
+                for (const node of orderedPosts) frag.append(node);
+                columns[0].replaceChildren(frag);
+              } else if (columns.length > 1) {
+                for (const col of columns) col.replaceChildren();
+                placePosts(orderedPosts, true);
+              }
+            }
+          },
+          pinnedArticle,
+        );
+        showToast(nextPin ? "已置顶到个人主页 ✓" : "已取消主页置顶");
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : "置顶操作失败");
+      } finally {
+        button.disabled = false;
+      }
+      return;
+    }
+
     if (action === "edit") {
       if (!post.viewer?.isAuthor) return;
       void navigate(`/edit?post=${encodeURIComponent(postPath(post))}`);
@@ -1788,12 +1860,191 @@ export function mountFeed(container: HTMLElement): FeedControls {
   });
 
   const syncComposer = () => {
+    const account = getAccount();
+    const maxChars = getMaxChars();
+    if (composerInput.maxLength !== maxChars) {
+      composerInput.maxLength = maxChars;
+    }
     const length = [...composerInput.value].length;
-    charCount.textContent = `${length} / ${MAX_CHARS}`;
-    charCount.classList.toggle("is-over", length > MAX_CHARS);
+    charCount.textContent = account?.verified
+      ? `Markdown · ${length} / ${maxChars}`
+      : `${length} / ${maxChars}`;
+    charCount.classList.toggle("is-over", length > maxChars);
     composerBtn.disabled =
-      !getAccount() || length === 0 || length > MAX_CHARS || uploadingMedia;
+      !account || length === 0 || length > maxChars || uploadingMedia;
   };
+
+  const togglePollBtn = composer.querySelector<HTMLButtonElement>(
+    "[data-role=toggle-poll]",
+  );
+  const toggleCwBtn = composer.querySelector<HTMLButtonElement>(
+    "[data-role=toggle-cw]",
+  );
+  const cwWrap = composer.querySelector<HTMLElement>(
+    "[data-role=composer-cw-wrap]",
+  );
+  const cwInput = composer.querySelector<HTMLInputElement>(
+    "[data-role=composer-cw-input]",
+  );
+  const pollWrap = composer.querySelector<HTMLElement>(
+    "[data-role=composer-poll-wrap]",
+  );
+  const pollOptionsHost = composer.querySelector<HTMLElement>(
+    "[data-role=composer-poll-options]",
+  );
+  const pollAddBtn = composer.querySelector<HTMLButtonElement>(
+    "[data-role=composer-poll-add]",
+  );
+  const pollClearBtn = composer.querySelector<HTMLButtonElement>(
+    "[data-role=composer-poll-clear]",
+  );
+  const pollDurationTrigger = composer.querySelector<HTMLButtonElement>(
+    "[data-role=poll-duration-trigger]",
+  );
+  const pollDurationValue = composer.querySelector<HTMLElement>(
+    "[data-role=poll-duration-value]",
+  );
+  const pollDurationMenu = composer.querySelector<HTMLElement>(
+    "[data-role=poll-duration-menu]",
+  );
+  let selectedPollDuration = 24;
+
+  const syncPollOptionRows = () => {
+    if (!pollOptionsHost) return;
+    const rows = [
+      ...pollOptionsHost.querySelectorAll<HTMLElement>(".composer-poll-row"),
+    ];
+    const canRemove = rows.length > 2;
+    rows.forEach((row, index) => {
+      const input = row.querySelector<HTMLInputElement>(".composer-poll-input");
+      if (input) input.placeholder = t(`选项 ${index + 1}`);
+      const rmBtn = row.querySelector<HTMLButtonElement>(
+        ".composer-poll-remove",
+      );
+      if (rmBtn) rmBtn.hidden = !canRemove;
+    });
+    if (pollAddBtn) pollAddBtn.hidden = rows.length >= 4;
+  };
+
+  const makePollOptionRow = (index: number): HTMLElement => {
+    const row = el("div", "composer-poll-row");
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "composer-poll-input";
+    input.maxLength = 60;
+    input.placeholder = t(`选项 ${index + 1}`);
+    const rmBtn = el("button", "composer-poll-remove");
+    rmBtn.type = "button";
+    rmBtn.textContent = "×";
+    rmBtn.setAttribute("aria-label", t("删除此选项"));
+    rmBtn.title = t("删除此选项");
+    row.append(input, rmBtn);
+    return row;
+  };
+
+  pollOptionsHost?.addEventListener("click", (event) => {
+    const rm = (event.target as HTMLElement).closest<HTMLButtonElement>(
+      ".composer-poll-remove",
+    );
+    if (!rm || !pollOptionsHost) return;
+    const rows = pollOptionsHost.querySelectorAll(".composer-poll-row");
+    if (rows.length <= 2) return;
+    rm.closest(".composer-poll-row")?.remove();
+    syncPollOptionRows();
+  });
+
+  const setPollDuration = (hours: number, label: string) => {
+    selectedPollDuration = hours;
+    if (pollDurationValue) pollDurationValue.textContent = label;
+    if (pollDurationMenu) {
+      for (const item of pollDurationMenu.querySelectorAll<HTMLElement>(
+        "[data-poll-duration]",
+      )) {
+        item.setAttribute(
+          "aria-checked",
+          String(Number(item.dataset.pollDuration) === hours),
+        );
+      }
+    }
+  };
+
+  pollDurationTrigger?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (!pollDurationMenu) return;
+    const open = !isPanelOpen(pollDurationMenu);
+    collapseSubmenus(composer, open ? pollDurationMenu : null);
+    if (open) showPanel(pollDurationMenu);
+    else hidePanel(pollDurationMenu);
+    pollDurationTrigger.setAttribute("aria-expanded", String(open));
+  });
+
+  pollDurationMenu?.addEventListener("click", (event) => {
+    const choice = (event.target as HTMLElement).closest<HTMLButtonElement>(
+      "[data-poll-duration]",
+    );
+    if (!choice) return;
+    const hours = Number(choice.dataset.pollDuration) || 24;
+    const label =
+      choice.textContent?.replace("✓", "").trim() || `${hours} 小时`;
+    setPollDuration(hours, label);
+    hidePanel(pollDurationMenu);
+    pollDurationTrigger?.setAttribute("aria-expanded", "false");
+  });
+
+  const resetPollComposer = () => {
+    if (!pollWrap || !pollOptionsHost) return;
+    pollWrap.hidden = true;
+    togglePollBtn?.classList.remove("is-active");
+    if (pollDurationMenu && isPanelOpen(pollDurationMenu)) {
+      hidePanel(pollDurationMenu);
+      pollDurationTrigger?.setAttribute("aria-expanded", "false");
+    }
+    setPollDuration(24, t("24 小时"));
+    const rows = [
+      ...pollOptionsHost.querySelectorAll<HTMLElement>(".composer-poll-row"),
+    ];
+    rows.slice(2).forEach((row) => row.remove());
+    rows.slice(0, 2).forEach((row) => {
+      const input = row.querySelector<HTMLInputElement>(".composer-poll-input");
+      if (input) input.value = "";
+    });
+    syncPollOptionRows();
+  };
+
+  togglePollBtn?.addEventListener("click", () => {
+    if (!pollWrap) return;
+    pollWrap.hidden = !pollWrap.hidden;
+    togglePollBtn.classList.toggle("is-active", !pollWrap.hidden);
+    syncPollOptionRows();
+    if (!pollWrap.hidden) {
+      pollOptionsHost
+        ?.querySelector<HTMLInputElement>(".composer-poll-input")
+        ?.focus();
+    }
+  });
+
+  pollAddBtn?.addEventListener("click", () => {
+    if (!pollOptionsHost) return;
+    const count = pollOptionsHost.querySelectorAll(".composer-poll-row").length;
+    if (count >= 4) return;
+    const row = makePollOptionRow(count);
+    pollOptionsHost.append(row);
+    syncPollOptionRows();
+    row.querySelector<HTMLInputElement>(".composer-poll-input")?.focus();
+  });
+
+  pollClearBtn?.addEventListener("click", resetPollComposer);
+
+  toggleCwBtn?.addEventListener("click", () => {
+    if (!cwWrap) return;
+    cwWrap.hidden = !cwWrap.hidden;
+    toggleCwBtn.classList.toggle("is-active", !cwWrap.hidden);
+    if (!cwWrap.hidden) cwInput?.focus();
+    else if (cwInput) cwInput.value = "";
+  });
+
+  attachMentionAutocomplete(composerInput);
+  if (getAccount()) void hydrateMutedWords();
 
   const resetComposer = () => {
     showMediaPreview([]);
@@ -1801,6 +2052,10 @@ export function mountFeed(container: HTMLElement): FeedControls {
     clearDraft();
     composerInput.style.height = "";
     selectedMedia = [];
+    if (cwInput) cwInput.value = "";
+    if (cwWrap) cwWrap.hidden = true;
+    toggleCwBtn?.classList.remove("is-active");
+    resetPollComposer();
     mediaStatus.textContent = "";
     mediaStatus.hidden = true;
     composerBtn.textContent = t(getAccount() ? "发帖" : "注册后发帖");
@@ -1934,9 +2189,11 @@ export function mountFeed(container: HTMLElement): FeedControls {
     if (!selected.length) return;
     let files = selected;
     try {
-      const prepared = await prepareMediaFilesForUpload(selected);
+      const maxUpload = getMaxUploadBytes();
+      const prepared = await prepareMediaFilesForUpload(selected, maxUpload);
       if (prepared.oversizedImage) {
-        mediaStatus.textContent = t("媒体文件不能超过 30 MB。");
+        const maxMb = Math.round(maxUpload / (1024 * 1024));
+        mediaStatus.textContent = t(`媒体文件不能超过 ${maxMb} MB。`);
         mediaStatus.hidden = false;
         mediaInput.value = "";
         return;
@@ -1972,11 +2229,32 @@ export function mountFeed(container: HTMLElement): FeedControls {
     mediaStatus.hidden = true;
     try {
       let created: Post | null = null;
+      const cwValue =
+        cwWrap && !cwWrap.hidden ? cwInput?.value.trim() || null : null;
+      let pollPayload: { options: string[]; durationHours: number } | null =
+        null;
+      if (pollWrap && !pollWrap.hidden && pollOptionsHost) {
+        const opts = [
+          ...pollOptionsHost.querySelectorAll<HTMLInputElement>(
+            ".composer-poll-input",
+          ),
+        ]
+          .map((i) => i.value.trim())
+          .filter(Boolean);
+        if (opts.length < 2) {
+          throw new Error("请至少填写 2 个投票选项，或点击「移除投票」。");
+        }
+        pollPayload = {
+          options: opts,
+          durationHours: selectedPollDuration,
+        };
+      }
       created = await createPost(
         text,
         selectedMedia.map((media) => media.id),
         selectedVisibility,
         readHdrChoice(),
+        { contentWarning: cwValue, poll: pollPayload },
       );
       if (state.search !== null) {
         searchInput.value = "";

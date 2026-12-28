@@ -2,6 +2,8 @@ import type { Post, PostMedia, PostVisibility } from "../../shared/contracts";
 import { MAX_POST_MEDIA } from "../../shared/rich-text";
 import type { Env, PostRow } from "../shared/platform";
 import { buildAvatarUrl } from "../accounts/avatar";
+import { hasVerifiedPerks, parseCosmetics } from "../accounts/extras";
+import { attachPollsToPosts } from "./polls";
 
 export function normalizeVisibility(value: unknown): PostVisibility {
   if (value === "mutual" || value === "private") return value;
@@ -13,6 +15,7 @@ export const postSelect = (viewerID: string | null) => `
     p.id,
     p.slug,
     p.text,
+    p.content_warning,
     p.media_json,
     p.created_at,
     p.view_count,
@@ -26,6 +29,9 @@ export const postSelect = (viewerID: string | null) => `
     u.avatar_media_id AS author_avatar_media_id,
     u.avatar_key AS author_avatar_key,
     u.updated_at AS author_updated_at,
+    u.pinned_post_id AS author_pinned_post_id,
+    u.cosmetics_json AS author_cosmetics_json,
+    u.trial_ends_at AS author_trial_ends_at,
     p.reply_count,
     p.repost_count,
     p.like_count,
@@ -140,15 +146,29 @@ export function publicPost(row: PostRow, viewerId: string | null): Post {
       id: row.author_id,
       name: row.author_name,
       handle: row.author_handle,
-      verified: Boolean(row.author_verified),
+      verified: hasVerifiedPerks({
+        verified: row.author_verified,
+        trial_ends_at: row.author_trial_ends_at,
+      }),
       avatarUrl: buildAvatarUrl({
         handle: row.author_handle,
         avatarKey: row.author_avatar_key,
         avatarMediaId: row.author_avatar_media_id,
         updatedAt: row.author_updated_at,
       }),
+      cosmetics: parseCosmetics(
+        row.author_cosmetics_json,
+        hasVerifiedPerks({
+          verified: row.author_verified,
+          trial_ends_at: row.author_trial_ends_at,
+        }),
+      ),
     },
     text: row.text,
+    contentWarning: row.content_warning ?? null,
+    pinned: Boolean(
+      row.author_pinned_post_id && row.author_pinned_post_id === row.id,
+    ),
     createdAt: row.created_at,
     visibility: normalizeVisibility(row.visibility),
     stats: {
@@ -213,7 +233,7 @@ export async function serializePosts(
     }
   }
 
-  return rows.map((row) => {
+  const posts = rows.map((row) => {
     const post = publicPost(row, viewerId);
     if (row.repost_kind) {
       post.source = row.source_post_id
@@ -226,6 +246,8 @@ export async function serializePosts(
     }
     return post;
   });
+  await attachPollsToPosts(env, posts, viewerId);
+  return posts;
 }
 
 export async function serializePost(

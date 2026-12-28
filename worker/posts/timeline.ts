@@ -8,6 +8,8 @@ import { decodeCursor, encodeCursor } from "../shared/cursor";
 import type { Env, PostRow } from "../shared/platform";
 import { likePattern, normalizeSearch } from "../shared/search";
 import { usernameKey } from "../accounts/usernames";
+import { canViewUserList } from "../accounts/extras";
+import { HttpError } from "../shared/http";
 import {
   allPosts,
   postSelect,
@@ -139,6 +141,7 @@ export async function getTimeline(
 export interface UserPostFilter {
   query?: string | null;
   before?: string | null;
+  tab?: "posts" | "media" | "likes";
 }
 
 function normalizeBeforeIso(value: string | null | undefined): string | null {
@@ -163,12 +166,72 @@ export async function getPostsByUserPage(
 ): Promise<UserPostPage> {
   const filter = viewerFilter(viewerId);
   const limit = Math.min(Math.max(Number(limitValue ?? 12) || 12, 1), 30);
+  const tab =
+    postFilter.tab === "media" || postFilter.tab === "likes"
+      ? postFilter.tab
+      : "posts";
+
+  if (tab === "likes") {
+    const target = await env.DB.prepare(
+      "SELECT id, likes_visibility FROM users WHERE handle_key = ? AND deleted_at IS NULL",
+    )
+      .bind(usernameKey(handle))
+      .first<{ id: string; likes_visibility: string | null }>();
+    if (!target) return { posts: [], nextCursor: null };
+
+    const canViewLikes = await canViewUserList(
+      env,
+      viewerId,
+      target.id,
+      target.likes_visibility,
+    );
+    if (!canViewLikes) {
+      throw new HttpError(403, "LIKES_PRIVATE", "对方已将喜欢列表设为私密。");
+    }
+
+    const cursor = cursorValue ? decodeCursor(cursorValue, 2, 2) : null;
+    const params: unknown[] = [
+      ...viewerSelectParams(viewerId),
+      target.id,
+      ...filter.params,
+    ];
+    const extra: string[] = [];
+    if (cursor) {
+      extra.push("(ul.created_at < ? OR (ul.created_at = ? AND p.id < ?))");
+      params.push(cursor[0], cursor[0], cursor[1]);
+    }
+    params.push(limit + 1);
+    const extraSql = extra.length ? `AND ${extra.join(" AND ")}` : "";
+    const rows = await allPosts<PostRow & { liked_at: string }>(
+      env.DB.prepare(
+        `${postSelect(viewerId).replace("FROM posts p", ", ul.created_at AS liked_at FROM posts p")}
+         JOIN likes ul ON ul.post_id = p.id
+         WHERE ul.user_id = ? AND p.deleted_at IS NULL
+           AND ${filter.condition}
+           ${extraSql}
+         ORDER BY ul.created_at DESC, p.id DESC
+         LIMIT ?`,
+      ).bind(...params),
+    );
+    const hasMore = rows.length > limit;
+    const pageRows = hasMore ? rows.slice(0, limit) : rows;
+    const last = pageRows.at(-1);
+    return {
+      posts: await serializePosts(env, pageRows, viewerId),
+      nextCursor: hasMore && last ? encodeCursor(last.liked_at, last.id) : null,
+    };
+  }
+
   const params: unknown[] = [
     ...viewerSelectParams(viewerId),
     usernameKey(handle),
     ...filter.params,
   ];
   const extraConditions: string[] = [];
+
+  if (tab === "media") {
+    extraConditions.push("p.media_json IS NOT NULL AND p.media_json != '[]'");
+  }
 
   const query = postFilter.query ? normalizeSearch(postFilter.query) : "";
   if (query) {
@@ -186,6 +249,7 @@ export async function getPostsByUserPage(
   }
 
   const cursor = cursorValue ? decodeCursor(cursorValue, 2, 2) : null;
+  const prioritizePinned = tab === "posts" && !cursor && !query && !beforeIso;
   if (cursor) {
     extraConditions.push(
       "(p.created_at < ? OR (p.created_at = ? AND p.id < ?))",
@@ -196,13 +260,16 @@ export async function getPostsByUserPage(
   const extraSql = extraConditions.length
     ? `AND ${extraConditions.join(" AND ")}`
     : "";
+  const orderSql = prioritizePinned
+    ? "CASE WHEN u.pinned_post_id = p.id THEN 0 ELSE 1 END ASC, p.created_at DESC, p.id DESC"
+    : "p.created_at DESC, p.id DESC";
   const rows = await allPosts<PostRow>(
     env.DB.prepare(
       `${postSelect(viewerId)}
        WHERE u.handle_key = ? AND p.deleted_at IS NULL
          AND ${filter.condition}
          ${extraSql}
-       ORDER BY p.created_at DESC, p.id DESC
+       ORDER BY ${orderSql}
        LIMIT ?`,
     ).bind(...params),
   );

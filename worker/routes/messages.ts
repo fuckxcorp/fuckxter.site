@@ -10,8 +10,9 @@ import {
 } from "../messages/messages";
 import { HttpError, json, readJson } from "../shared/http";
 import { limitAction } from "../shared/rate-limit";
-import { segment } from "../shared/router";
+import { isStringArray, segment } from "../shared/router";
 import type { RouteHandler } from "../shared/router";
+import { usernameKey } from "../accounts/usernames";
 
 export const messageRoutes: RouteHandler = async ({
   request,
@@ -60,14 +61,24 @@ export const messageRoutes: RouteHandler = async ({
       );
     }
     if (method === "POST") {
-      const body = await readJson<{ text?: unknown }>(request);
-      if (typeof body.text !== "string") {
+      const body = await readJson<{ text?: unknown; mediaIDs?: unknown }>(
+        request,
+      );
+      if (body.text !== undefined && typeof body.text !== "string") {
         throw new HttpError(400, "INVALID_MESSAGE", "私信内容无效。");
+      }
+      if (body.mediaIDs !== undefined && !isStringArray(body.mediaIDs, 4)) {
+        throw new HttpError(400, "INVALID_MEDIA", "图片引用无效。");
       }
       await limitAction(env, request, user, "message");
       return json(
-        await sendMessage(env, user, handle, body.text, (promise) =>
-          context.waitUntil(promise),
+        await sendMessage(
+          env,
+          user,
+          handle,
+          typeof body.text === "string" ? body.text : "",
+          (promise) => context.waitUntil(promise),
+          body.mediaIDs ?? [],
         ),
         request,
         env,
@@ -76,9 +87,38 @@ export const messageRoutes: RouteHandler = async ({
     }
   }
 
+  if (parts.length === 5 && parts[4] === "typing" && method === "POST") {
+    const handle = segment(parts, 3);
+    const target = await env.DB.prepare(
+      "SELECT id FROM users WHERE handle_key = ? AND deleted_at IS NULL",
+    )
+      .bind(usernameKey(handle))
+      .first<{ id: string }>();
+    if (target && target.id !== user.id && env.DM_HUB) {
+      context.waitUntil(
+        env.DM_HUB.get(env.DM_HUB.idFromName(target.id))
+          .fetch(
+            new Request("https://dm-hub/publish", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                type: "typing",
+                from: user.handle,
+                fromId: user.id,
+              }),
+            }),
+          )
+          .catch(() => {}),
+      );
+    }
+    return json({ ok: true }, request, env);
+  }
+
   if (parts.length === 5 && parts[4] === "read" && method === "POST") {
     await limitAction(env, request, user, "interact");
-    await markConversationRead(env, user.id, segment(parts, 3));
+    await markConversationRead(env, user, segment(parts, 3), (promise) =>
+      context.waitUntil(promise),
+    );
     return json(
       { unread: await countUnreadMessages(env, user.id) },
       request,

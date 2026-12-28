@@ -33,7 +33,11 @@ try {
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <meta name="description" content="FXTeR 是一个开放、轻量的社交平台。" />
-    <meta name="theme-color" content="#ffffff" />
+    <meta name="theme-color" content="#003d84" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="FXTeR" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <meta property="og:site_name" content="FXTeR" />
     <link rel="icon" type="image/avif" href="/fuckxter_logo.avif?v=rounded" />
     <meta name="generator" content={Astro.generator} />
@@ -69,6 +73,13 @@ try {
     </noscript>
     <ClientRouter />
     <ThemeScript />
+    <script is:inline>
+      if ("serviceWorker" in navigator && location.protocol !== "file:") {
+        window.addEventListener("load", () => {
+          navigator.serviceWorker.register("/sw.js").catch(() => {});
+        });
+      }
+    </script>
   </head>
   <body>
     <slot />

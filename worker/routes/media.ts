@@ -1,4 +1,9 @@
+import { hasVerifiedPerks } from "../accounts/extras";
 import { getOptionalUser, requireUser } from "../accounts/security";
+import {
+  MAX_FREE_UPLOAD_BYTES,
+  MAX_VERIFIED_UPLOAD_BYTES,
+} from "../../shared/rich-text";
 import {
   displayImage,
   displayWidth,
@@ -7,6 +12,7 @@ import {
   getAvatar,
   getHeader,
   getMediaAccess,
+  getProfileBg,
   isVideoContentType,
   parseByteRange,
   presignMediaUpload,
@@ -154,12 +160,20 @@ export const mediaRoutes: RouteHandler = async ({
       const user = await requireUser(request, env);
       const body = await readJson<Record<string, unknown>>(request);
       const fields = stringFields(body, FINALIZE_FIELDS);
+      const maxBytes = hasVerifiedPerks(user)
+        ? MAX_VERIFIED_UPLOAD_BYTES
+        : MAX_FREE_UPLOAD_BYTES;
       return json(
         {
-          media: await finalizeMediaUpload(env, user.id, {
-            ...fields,
-            storageConfigId: fields.storageConfigId ?? null,
-          }),
+          media: await finalizeMediaUpload(
+            env,
+            user.id,
+            {
+              ...fields,
+              storageConfigId: fields.storageConfigId ?? null,
+            },
+            maxBytes,
+          ),
         },
         request,
         env,
@@ -170,8 +184,11 @@ export const mediaRoutes: RouteHandler = async ({
     if (parts.length === 2 && method === "POST") {
       const user = await requireUser(request, env);
       await limitUpload(env, request, user);
+      const maxBytes = hasVerifiedPerks(user)
+        ? MAX_VERIFIED_UPLOAD_BYTES
+        : MAX_FREE_UPLOAD_BYTES;
       return json(
-        { media: await uploadMedia(request, env, user.id) },
+        { media: await uploadMedia(request, env, user.id, maxBytes) },
         request,
         env,
         { status: 201 },
@@ -225,7 +242,9 @@ export const mediaRoutes: RouteHandler = async ({
   }
 
   if (
-    (parts[1] === "avatars" || parts[1] === "headers") &&
+    (parts[1] === "avatars" ||
+      parts[1] === "headers" ||
+      parts[1] === "backgrounds") &&
     parts.length === 3 &&
     (method === "GET" || method === "HEAD")
   ) {
@@ -234,13 +253,20 @@ export const mediaRoutes: RouteHandler = async ({
     const source =
       parts[1] === "avatars"
         ? await getAvatar(env, handle)
-        : await getHeader(env, handle);
-    return imageResponse(
-      request,
-      env,
-      await displayImage(env, source, width),
-      "profile",
-    );
+        : parts[1] === "headers"
+          ? await getHeader(env, handle)
+          : await getProfileBg(env, handle);
+    // 头像与全屏背景若本身为 GIF / APNG / 动态 WebP / 动态 AVIF，直接原样输出以完整保留每一帧动画
+    const preserveAnimated =
+      (parts[1] === "backgrounds" || parts[1] === "avatars") &&
+      (source.contentType === "image/gif" ||
+        source.contentType === "image/png" ||
+        source.contentType === "image/webp" ||
+        source.contentType === "image/avif");
+    const body = preserveAnimated
+      ? source
+      : await displayImage(env, source, width);
+    return imageResponse(request, env, body, "profile");
   }
 
   return null;

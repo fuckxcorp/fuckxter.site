@@ -985,7 +985,18 @@
 }
 .post-permalink
   ~ .post-body
-  :is(a, button, input, textarea, .media-list, .media-carousel, .post-source) {
+  :is(
+    a,
+    button,
+    input,
+    textarea,
+    .media-list,
+    .media-carousel,
+    .post-source,
+    .post-poll,
+    .post-cw-box,
+    .link-preview-card
+  ) {
   pointer-events: auto;
 }
 .post-permalink ~ .post-body .post-text {
@@ -994,4 +1005,130 @@
 .post-placeholder {
   flex: none;
   width: 100%;
+}
+
+.composer-attach.is-active {
+  color: var(--ink-text);
+  background: var(--ink);
+}
+
+.composer-cw-row {
+  margin: 0.45rem 0 0.35rem;
+}
+
+.composer-cw-row[hidden] {
+  display: none;
+}
+
+.composer-cw-input,
+.composer-poll-input {
+  width: 100%;
+  border: 0;
+  border-radius: 10px;
+  padding: 0.52rem 0.78rem;
+  background: var(--color-bg-subtle);
+  color: var(--color-text-strong);
+  font: inherit;
+  font-size: 0.85rem;
+  outline: none;
+  transition: background 150ms ease;
+}
+
+.composer-cw-input:focus,
+.composer-poll-input:focus {
+  background: var(--color-bg-hover);
+}
+
+.composer-poll-box {
+  margin: 0.45rem 0 0.5rem;
+  padding: 0.72rem 0.8rem;
+  border-radius: 14px;
+  background: var(--color-bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.composer-poll-box[hidden] {
+  display: none;
+}
+
+.composer-poll-inputs {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.composer-poll-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.composer-poll-row .composer-poll-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  background: var(--color-bg);
+}
+
+.composer-poll-row .composer-poll-input:focus {
+  background: var(--color-bg-hover);
+}
+
+.composer-poll-remove {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background 150ms ease,
+    color 150ms ease;
+}
+
+.composer-poll-remove:hover {
+  background: color-mix(in srgb, #d92d4a 15%, var(--color-bg));
+  color: #d92d4a;
+}
+
+.composer-poll-remove[hidden] {
+  display: none;
+}
+
+.composer-poll-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding-top: 0.15rem;
+}
+
+.composer-poll-action.composer-picker-btn.menu-item {
+  padding: 0.32rem 0.82rem;
+}
+
+.composer-poll-action[hidden] {
+  display: none;
+}
+
+.composer-poll-action.is-danger {
+  margin-left: auto;
+  color: #fff;
+}
+
+.composer-poll-action.is-danger::before {
+  background: #d92d4a;
+}
+
+.composer-poll-action.is-danger:hover {
+  color: #fff;
 }

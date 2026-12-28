@@ -1,6 +1,7 @@
 export type FeedTab = "foryou" | "latest" | "following";
 export type PostVisibility = "public" | "mutual" | "private";
 export type DmPolicy = "everyone" | "mutual" | "nobody";
+export type ListVisibility = "everyone" | "mutual" | "nobody";
 export type NotificationType =
   "reply" | "like" | "repost" | "follow" | "system";
 
@@ -11,12 +12,102 @@ export interface ApiErrorBody {
   };
 }
 
+export type AvatarFrameId =
+  | "none"
+  | "fxter-kinetic"
+  | "cyber-prism"
+  | "gold-crown"
+  | "sakura-glow"
+  | "abyss-pulse"
+  | "glitch-scan";
+
+export type ProfileThemeId =
+  | "default"
+  | "cobalt-grid"
+  | "midnight-aurora"
+  | "crimson-velvet"
+  | "sakura-mist"
+  | "cyber-matrix";
+
+export type ProfileEffectId =
+  "none" | "starfield" | "aurora-wave" | "cyber-rain" | "sakura-petals";
+
+export type NameGradientId =
+  | "none"
+  | "fxter-blue"
+  | "aurora-prism"
+  | "sunset-gold"
+  | "sakura-rose"
+  | "cyber-neon"
+  | "obsidian-silver";
+
+export interface UserCosmetics {
+  frame: AvatarFrameId;
+  profileTheme: ProfileThemeId;
+  profileEffect: ProfileEffectId;
+  nameGradient?: NameGradientId;
+  accentColor: string | null;
+  flair: string | null;
+  bgOpacity?: number;
+  bgBlur?: number;
+}
+
+export interface CreatorAnalyticsDay {
+  date: string;
+  posts: number;
+  views: number;
+  interactions: number;
+}
+
+export interface CreatorAnalyticsTopPost {
+  id: string;
+  slug: string;
+  handle: string;
+  text: string;
+  createdAt: string;
+  views: number;
+  likes: number;
+  replies: number;
+  reposts: number;
+}
+
+export interface CreatorAnalytics {
+  days: number;
+  totals: {
+    posts: number;
+    views: number;
+    likes: number;
+    replies: number;
+    reposts: number;
+    followers: number;
+    engagementRate: number;
+  };
+  series: CreatorAnalyticsDay[];
+  topPosts: CreatorAnalyticsTopPost[];
+}
+
+export interface VerifiedStoreConfig {
+  sponsorUrl: string;
+  sponsorNote: string;
+}
+
+export interface AdminRedeemCodeItem {
+  code: string;
+  durationDays: number;
+  note: string;
+  createdByHandle: string | null;
+  createdAt: string;
+  redeemedByHandle: string | null;
+  redeemedAt: string | null;
+}
+
 export interface FeedUser {
   id: string;
   name: string;
   handle: string;
   verified?: boolean;
   avatarUrl?: string | null;
+  cosmetics?: UserCosmetics | null;
 }
 
 export interface PostStats {
@@ -35,6 +126,19 @@ export interface PostMedia {
   hdr?: boolean;
 }
 
+export interface PostPollOption {
+  text: string;
+  votes: number;
+}
+
+export interface PostPoll {
+  options: PostPollOption[];
+  totalVotes: number;
+  expiresAt: string;
+  expired: boolean;
+  viewerChoice: number | null;
+}
+
 export interface Post {
   id: string;
   slug: string;
@@ -43,6 +147,9 @@ export interface Post {
   source?: Post | null;
   author: FeedUser;
   text: string;
+  contentWarning?: string | null;
+  pinned?: boolean;
+  poll?: PostPoll | null;
   createdAt: string;
   visibility?: PostVisibility;
   stats: PostStats;
@@ -130,17 +237,25 @@ export interface CommentPage {
   nextCursor?: string | null;
 }
 
+export interface UserPresence {
+  online: boolean;
+  lastActiveAt: string | null;
+}
+
 export interface DirectMessage {
   id: string;
   body: string;
+  media?: PostMedia[];
   createdAt: string;
   mine: boolean;
   read: boolean;
+  readAt?: string | null;
 }
 
 export interface Conversation {
   id: string;
   other: FeedUser;
+  otherPresence?: UserPresence | null;
   lastMessageAt: string;
   unread: number;
   lastMessage: { body: string; mine: boolean; createdAt: string } | null;
@@ -160,6 +275,8 @@ export interface ConversationListPage {
 
 export interface ConversationPage {
   user: FeedUser;
+  userPresence?: UserPresence | null;
+  readReceiptsEnabled?: boolean;
   nextCursor?: string | null;
   latestCursor?: string | null;
   nextAfter?: string | null;
@@ -182,6 +299,10 @@ export interface UserProfile {
   createdAt: string;
   avatarUrl: string | null;
   headerUrl: string | null;
+  profileBgUrl?: string | null;
+  pinnedPostId?: string | null;
+  cosmetics?: UserCosmetics | null;
+  presence?: UserPresence | null;
   stats: {
     posts: number;
     followers: number;
@@ -191,6 +312,8 @@ export interface UserProfile {
     following: boolean;
     blocked?: boolean;
     canMessage?: boolean;
+    canViewFollows?: boolean;
+    canViewLikes?: boolean;
   };
   deleted?: boolean;
 }
@@ -208,6 +331,14 @@ export interface AccountProfile {
 export interface Account {
   id: string;
   role?: "user" | "admin";
+  verified?: boolean;
+  trialActive?: boolean;
+  trialEligible?: boolean;
+  trialStartedAt?: string | null;
+  trialEndsAt?: string | null;
+  postCharLimit?: number;
+  maxUploadBytes?: number;
+  cosmetics?: UserCosmetics | null;
   impersonating?: {
     adminHandle: string;
     adminName: string;
@@ -215,9 +346,15 @@ export interface Account {
   profile: AccountProfile;
   avatarUrl: string | null;
   headerUrl: string | null;
+  profileBgUrl?: string | null;
   twoFactorEnabled: boolean;
   recoveryCodeCount: number;
   dmPolicy?: DmPolicy;
+  followListVisibility?: ListVisibility;
+  likesVisibility?: ListVisibility;
+  onlineStatusVisibility?: ListVisibility;
+  dmReadReceipts?: boolean;
+  pinnedPostId?: string | null;
   createdAt: string;
 }
 
@@ -445,4 +582,27 @@ export interface PasskeyAuthOptions {
     id: string;
     transports?: string[];
   }>;
+}
+
+export interface SessionItem {
+  id: string;
+  userAgent: string;
+  deviceLabel: string;
+  createdAt: string;
+  expiresAt: string;
+  isCurrent: boolean;
+}
+
+export interface MutedWordItem {
+  id: string;
+  word: string;
+  createdAt: string;
+}
+
+export interface LinkPreview {
+  url: string;
+  title: string;
+  description: string;
+  image: string | null;
+  siteName: string;
 }

@@ -150,9 +150,139 @@ export function getStaticPaths() {
           <textarea
             class="composer-input"
             rows="1"
-            placeholder="有什么新鲜事？"
+            placeholder="有什么新鲜事？支持 @提及 与 #话题标签"
             aria-label="发帖内容"
           ></textarea>
+          <div class="composer-cw-row" data-role="composer-cw-wrap" hidden>
+            <input
+              type="text"
+              class="composer-cw-input"
+              data-role="composer-cw-input"
+              maxlength="80"
+              placeholder="折叠提示（例如：剧透警告：最终话剧情）"
+              autocomplete="off"
+            />
+          </div>
+          <div class="composer-poll-box" data-role="composer-poll-wrap" hidden>
+            <div class="composer-poll-inputs" data-role="composer-poll-options">
+              <div class="composer-poll-row">
+                <input
+                  type="text"
+                  class="composer-poll-input"
+                  maxlength="60"
+                  placeholder="选项 1"
+                />
+                <button
+                  type="button"
+                  class="composer-poll-remove"
+                  aria-label="删除此选项"
+                  title="删除此选项"
+                  hidden
+                >
+                  ×
+                </button>
+              </div>
+              <div class="composer-poll-row">
+                <input
+                  type="text"
+                  class="composer-poll-input"
+                  maxlength="60"
+                  placeholder="选项 2"
+                />
+                <button
+                  type="button"
+                  class="composer-poll-remove"
+                  aria-label="删除此选项"
+                  title="删除此选项"
+                  hidden
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+            <div class="composer-poll-foot">
+              <button
+                type="button"
+                class="menu-item composer-picker-btn composer-poll-action"
+                data-role="composer-poll-add"
+              >
+                + 添加选项
+              </button>
+              <div
+                class="composer-picker menu-row"
+                data-role="poll-duration-wrap"
+              >
+                <button
+                  type="button"
+                  class="menu-item menu-expandable composer-picker-btn"
+                  data-role="poll-duration-trigger"
+                  aria-label="投票时长"
+                  aria-expanded="false"
+                  aria-haspopup="menu"
+                >
+                  <span
+                    class="composer-picker-value"
+                    data-role="poll-duration-value"
+                  >
+                    24 小时
+                  </span>
+                  <span class="menu-arrow" aria-hidden="true">
+                    ▸
+                  </span>
+                </button>
+                <div
+                  class="submenu composer-submenu"
+                  data-role="poll-duration-menu"
+                  role="menu"
+                  hidden
+                >
+                  <button
+                    type="button"
+                    class="menu-item"
+                    role="menuitemradio"
+                    aria-checked="false"
+                    data-poll-duration="6"
+                  >
+                    <span class="menu-check">✓</span>6 小时
+                  </button>
+                  <button
+                    type="button"
+                    class="menu-item"
+                    role="menuitemradio"
+                    aria-checked="true"
+                    data-poll-duration="24"
+                  >
+                    <span class="menu-check">✓</span>24 小时
+                  </button>
+                  <button
+                    type="button"
+                    class="menu-item"
+                    role="menuitemradio"
+                    aria-checked="false"
+                    data-poll-duration="72"
+                  >
+                    <span class="menu-check">✓</span>3 天
+                  </button>
+                  <button
+                    type="button"
+                    class="menu-item"
+                    role="menuitemradio"
+                    aria-checked="false"
+                    data-poll-duration="168"
+                  >
+                    <span class="menu-check">✓</span>7 天
+                  </button>
+                </div>
+              </div>
+              <button
+                type="button"
+                class="menu-item composer-picker-btn composer-poll-action is-danger"
+                data-role="composer-poll-clear"
+              >
+                移除投票
+              </button>
+            </div>
+          </div>
           <div class="composer-foot">
             <button
               type="button"
@@ -183,6 +313,53 @@ export function getStaticPaths() {
               accept="image/jpeg,image/png,image/gif,image/webp,image/avif,video/mp4,video/webm,video/quicktime"
               hidden
             />
+            <button
+              type="button"
+              class="composer-attach"
+              data-role="toggle-poll"
+              aria-label="添加投票"
+              title="添加投票"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="18"
+                height="18"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M3 3v18h18"></path>
+                <rect x="7" y="10" width="3" height="7" rx="1"></rect>
+                <rect x="12" y="6" width="3" height="11" rx="1"></rect>
+                <rect x="17" y="13" width="3" height="4" rx="1"></rect>
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="composer-attach"
+              data-role="toggle-cw"
+              aria-label="添加内容折叠警告"
+              title="剧透 / 敏感内容折叠"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="18"
+                height="18"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"></path>
+                <path d="M12 9v4"></path>
+                <path d="M12 17h.01"></path>
+              </svg>
+            </button>
             <div
               class="composer-picker menu-row"
               data-role="media-storage-wrap"

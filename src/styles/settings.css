@@ -934,3 +934,303 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0.45rem 0 0.65rem;
+}
+
+.muted-words-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.55rem;
+}
+
+.muted-word-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.26rem 0.6rem;
+  border-radius: 999px;
+  background: var(--color-bg-subtle);
+  color: var(--color-text-strong);
+  font-size: 0.8rem;
+  font-weight: 650;
+}
+
+.muted-word-rm {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font-size: 0.95rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.muted-word-rm:hover {
+  color: #d92d4a;
+}
+
+.pwa-install-row {
+  margin-top: 0.45rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+/* ── 認證用戶 Steam 風裝扮工作室 ── */
+.cosmetics-studio {
+  margin-top: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.cosmetics-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.45rem;
+  padding: 0.1rem 0.48rem;
+  border-radius: 4px;
+  background: var(--ink);
+  color: var(--ink-text);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  transform: skewX(-10deg);
+}
+
+.cosmetics-preview {
+  position: relative;
+  overflow: hidden;
+  border-radius: 16px;
+  padding: 1.15rem 1.25rem;
+  background: var(--color-bg-subtle);
+}
+
+.cosmetics-preview-bg {
+  position: absolute;
+  inset: -12px;
+  z-index: 0;
+  background-size: cover;
+  background-position: center;
+  pointer-events: none;
+}
+
+.cosmetics-preview-bg[hidden] {
+  display: none;
+}
+
+.cosmetics-preview[data-profile-theme="cobalt-grid"] {
+  background-image: radial-gradient(
+    360px 160px at 20% 0%,
+    color-mix(in srgb, var(--profile-accent, #003d84) 24%, transparent),
+    transparent 72%
+  );
+}
+
+.cosmetics-preview[data-profile-theme="midnight-aurora"] {
+  background-image:
+    radial-gradient(
+      320px 180px at 15% 0%,
+      rgb(2 132 199 / 28%),
+      transparent 70%
+    ),
+    radial-gradient(
+      320px 180px at 85% 100%,
+      rgb(99 102 241 / 24%),
+      transparent 70%
+    );
+}
+
+.cosmetics-preview[data-profile-theme="crimson-velvet"] {
+  background-image: linear-gradient(
+    115deg,
+    rgb(220 38 38 / 22%) 0%,
+    transparent 55%
+  );
+}
+
+.cosmetics-preview[data-profile-theme="sakura-mist"] {
+  background-image: radial-gradient(
+    340px 180px at 20% 10%,
+    rgb(244 114 182 / 26%),
+    transparent 72%
+  );
+}
+
+.cosmetics-preview[data-profile-theme="cyber-matrix"] {
+  background-image:
+    radial-gradient(
+      340px 180px at 50% 0%,
+      rgb(6 182 212 / 24%),
+      transparent 70%
+    ),
+    linear-gradient(to right, rgb(6 182 212 / 8%) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(6 182 212 / 8%) 1px, transparent 1px);
+  background-size:
+    100% 100%,
+    24px 24px,
+    24px 24px;
+}
+
+.cosmetics-preview-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.9rem;
+}
+
+.cosmetics-preview-avatar {
+  width: 56px;
+  height: 56px;
+  flex: none;
+}
+
+.cosmetics-preview-name-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.cosmetics-preview-who strong {
+  color: var(--color-text-strong);
+  font-size: 1rem;
+}
+
+.cosmetics-preview-who small {
+  color: var(--color-text-muted);
+  font-size: 0.82rem;
+}
+
+.cosmetics-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.cosmetics-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.cosmetics-chip {
+  border: 0;
+  padding: 0.4rem 0.78rem;
+  border-radius: 8px;
+  background: var(--color-bg-subtle);
+  color: var(--color-text-strong);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transform: skewX(-8deg);
+  transition:
+    background 150ms ease,
+    color 150ms ease;
+}
+
+.cosmetics-chip.is-active {
+  background: var(--ink);
+  color: var(--ink-text);
+}
+
+.cosmetics-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.cosmetics-color-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.cosmetics-color-row input[type="color"] {
+  width: 44px;
+  height: 34px;
+  padding: 2px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-bg);
+  cursor: pointer;
+}
+
+@media (max-width: 640px) {
+  .cosmetics-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ── 7 天免費試用橫幅 & 創作者特權標籤 ── */
+.trial-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.9rem 1.05rem;
+  border-radius: 14px;
+  background: var(--color-bg-subtle);
+}
+
+.trial-banner[hidden] {
+  display: none;
+}
+
+.trial-banner-copy {
+  flex: 1 1 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.trial-banner-copy strong {
+  font-size: 0.94rem;
+  color: var(--color-text-strong);
+}
+
+.trial-banner-copy .form-hint {
+  margin: 0;
+}
+
+.trial-start-btn {
+  flex: none;
+}
+
+.creator-perks-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.42rem;
+}
+
+.perk-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.24rem 0.62rem;
+  border-radius: 6px;
+  background: var(--color-bg-subtle);
+  color: var(--color-text-strong);
+  font-size: 0.74rem;
+  font-weight: 700;
+  transform: skewX(-8deg);
+}
+
+.perk-badge-link {
+  background: var(--ink);
+  color: var(--ink-text);
+  text-decoration: none;
+}
+
+.perk-badge-link:hover {
+  opacity: 0.88;
+  text-decoration: none;
+}

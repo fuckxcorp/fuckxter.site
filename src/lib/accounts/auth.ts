@@ -3,12 +3,17 @@ import { navigate } from "astro:transitions/client";
 import { ApiError, apiRequest } from "../core/http";
 import type {
   Account,
+  CreatorAnalytics,
   DmPolicy,
   FeedUser,
+  ListVisibility,
+  MutedWordItem,
   PasskeyAuthOptions,
   PasskeyItem,
   PasskeyRegistrationOptions,
   S3Config,
+  SessionItem,
+  UserCosmetics,
 } from "../core/types";
 import { createPasskeyCredential, getPasskeyAssertion } from "../core/webauthn";
 
@@ -386,4 +391,118 @@ export async function stopImpersonation(): Promise<Account> {
   setAccount(next);
   sessionPromise = Promise.resolve(next);
   return next;
+}
+
+export async function setListPrivacy(patch: {
+  followListVisibility?: ListVisibility;
+  likesVisibility?: ListVisibility;
+  onlineStatusVisibility?: ListVisibility;
+  dmReadReceipts?: boolean;
+}): Promise<Account> {
+  const response = await apiRequest<AccountResponse>("/me/privacy", {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+  if (!response.account) throw new ApiError("隐私设置响应异常。");
+  const next = normalizeAccount(response.account);
+  setAccount(next);
+  return next;
+}
+
+export async function sendPresenceHeartbeat(): Promise<void> {
+  if (!account) return;
+  try {
+    await apiRequest<{ ok: true }>("/me/heartbeat", { method: "POST" });
+  } catch {
+    // 忽略偶发心跳网络失败
+  }
+}
+
+export async function setPinnedPost(
+  postId: string | null,
+): Promise<{ pinnedPostId: string | null }> {
+  const response = await apiRequest<{ pinnedPostId: string | null }>(
+    "/me/pinned-post",
+    {
+      method: "PUT",
+      body: JSON.stringify({ postId }),
+    },
+  );
+  if (account) {
+    setAccount({ ...account, pinnedPostId: response.pinnedPostId });
+  }
+  return response;
+}
+
+export async function updateCosmetics(
+  cosmetics: Partial<UserCosmetics>,
+): Promise<Account> {
+  const response = await apiRequest<{
+    cosmetics: UserCosmetics | null;
+    account: Account;
+  }>("/me/cosmetics", {
+    method: "PUT",
+    body: JSON.stringify(cosmetics),
+  });
+  const next = normalizeAccount(response.account);
+  setAccount(next);
+  return next;
+}
+
+export async function startFreeTrial(): Promise<{
+  trialStartedAt: string;
+  trialEndsAt: string;
+  account: Account;
+}> {
+  const response = await apiRequest<{
+    trialStartedAt: string;
+    trialEndsAt: string;
+    account: Account;
+  }>("/me/trial/start", {
+    method: "POST",
+  });
+  const next = normalizeAccount(response.account);
+  setAccount(next);
+  return { ...response, account: next };
+}
+
+export async function getCreatorAnalytics(): Promise<CreatorAnalytics> {
+  const response = await apiRequest<{ analytics: CreatorAnalytics }>(
+    "/me/analytics",
+  );
+  return response.analytics;
+}
+
+export async function listSessions(): Promise<SessionItem[]> {
+  const res = await apiRequest<{ sessions: SessionItem[] }>("/me/sessions");
+  return res.sessions;
+}
+
+export async function revokeSession(id: string): Promise<void> {
+  await apiRequest<{ ok: true }>(`/me/sessions/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function revokeOtherSessions(): Promise<void> {
+  await apiRequest<{ ok: true }>("/me/sessions", { method: "DELETE" });
+}
+
+export async function listMutedWords(): Promise<MutedWordItem[]> {
+  const res = await apiRequest<{ words: MutedWordItem[] }>("/me/muted-words");
+  return res.words;
+}
+
+export async function addMutedWord(word: string): Promise<MutedWordItem> {
+  const res = await apiRequest<{ word: MutedWordItem }>("/me/muted-words", {
+    method: "POST",
+    body: JSON.stringify({ word }),
+  });
+  return res.word;
+}
+
+export async function deleteMutedWord(id: string): Promise<void> {
+  await apiRequest<{ ok: true }>(`/me/muted-words/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
 }
