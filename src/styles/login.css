@@ -34,7 +34,7 @@
 /* 比全局 .logo-img 更具体：页面 CSS 是被内联在 Layout 样式表之前的 */
 .login-brand-panel .login-logo {
   height: auto;
-  width: min(460px, 100%);
+  width: min(400px, 100%);
   max-width: 100%;
 }
 

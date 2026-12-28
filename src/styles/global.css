@@ -178,8 +178,9 @@ body {
  * 放大并通过负下边距让字标视觉居中于顶栏；限定在 `.brand` 内以免覆盖登录页大 logo。
  */
 .brand .logo-img {
-  height: 72px;
-  margin: 1px 0 -17px;
+  height: 38px;
+  width: auto;
+  margin: 0;
 }
 
 .logo-dark {
@@ -2367,8 +2368,8 @@ html.viewer-open {
   }
 
   .brand .logo-img {
-    height: 56px;
-    margin: 1px 0 -13px;
+    height: 32px;
+    margin: 0;
   }
 
   /*

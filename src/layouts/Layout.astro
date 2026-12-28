@@ -33,13 +33,45 @@ try {
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
     <meta name="description" content="FXTeR 是一个开放、轻量的社交平台。" />
-    <meta name="theme-color" content="#003d84" />
+    <meta
+      name="theme-color"
+      content="#ffffff"
+      media="(prefers-color-scheme: light)"
+    />
+    <meta
+      name="theme-color"
+      content="#000000"
+      media="(prefers-color-scheme: dark)"
+    />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="FXTeR" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta property="og:site_name" content="FXTeR" />
-    <link rel="icon" type="image/avif" href="/fuckxter_logo.avif?v=rounded" />
+    <meta property="og:title" content={documentTitle} />
+    <meta
+      property="og:description"
+      content="FXTeR 是一个开放、轻量的社交平台。"
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/og-card.png?v=1" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="/og-card.png?v=1" />
+    <link rel="icon" type="image/svg+xml" href="/fxter-mark.svg?v=1" />
+    <link
+      rel="icon"
+      type="image/png"
+      sizes="512x512"
+      href="/icon-512.png?v=1"
+    />
+    <link
+      rel="apple-touch-icon"
+      sizes="180x180"
+      href="/apple-touch-icon.png?v=1"
+    />
+    <link rel="mask-icon" href="/safari-pinned-tab.svg?v=1" color="#0f1115" />
     <meta name="generator" content={Astro.generator} />
     <title>{documentTitle}</title>
     {apiOrigin && (

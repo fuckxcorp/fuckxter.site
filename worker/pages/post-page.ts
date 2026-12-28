@@ -10,7 +10,7 @@ import { ssrText } from "./ssr-i18n";
 const POST_PATH = /^\/post\/([^/]+)\/([^/]+)\/?$/i;
 const TITLE_EXCERPT = 48;
 const DESCRIPTION_EXCERPT = 180;
-const FALLBACK_IMAGE = "/fuckxter_bk.avif";
+const FALLBACK_IMAGE = "/og-card.png?v=1";
 const AVATAR_FALLBACK = "/user.avif";
 
 function excerpt(value: string, max: number): string {

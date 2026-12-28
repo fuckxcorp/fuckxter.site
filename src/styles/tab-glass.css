@@ -94,6 +94,9 @@
   z-index: 1;
   transform: skewX(-14deg);
 }
+.tabs .tab[hidden] {
+  display: none !important;
+}
 .tabs .tab-label {
   display: block;
   pointer-events: none;

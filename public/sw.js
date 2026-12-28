@@ -1,9 +1,9 @@
-const CACHE_NAME = "fxter-pwa-v2";
+const CACHE_NAME = "fxter-pwa-v3";
 const STATIC_ASSETS = [
   "/manifest.webmanifest",
-  "/fuckxter_logo.avif",
-  "/fuckxter_wh.avif",
-  "/fuckxter_bk.avif",
+  "/fxter-mark.svg",
+  "/fxter-logo-light.svg",
+  "/fxter-logo-dark.svg",
   "/user.avif",
 ];
 

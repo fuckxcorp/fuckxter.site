@@ -52,6 +52,12 @@ import {
   postPath,
   userPath,
 } from "../core/urls";
+import { usernameKey } from "../core/validation";
+
+const isSameHandle = (
+  a: string | null | undefined,
+  b: string | null | undefined,
+): boolean => Boolean(a && b) && usernameKey(a!) === usernameKey(b!);
 
 const fullTime = (iso: string) =>
   new Date(iso).toLocaleString(getLocale(), { dateStyle: "long" });
@@ -761,17 +767,23 @@ const mount = async () => {
         return;
       }
 
+      let syncAnalyticsTabVisibility = (_own: boolean) => {};
+
       const bootstrapMatches =
         bootstrap?.handle.toLowerCase() === handle.toLowerCase();
       const initial = bootstrapMatches ? bootstrap!.profile : null;
       void (initial ? Promise.resolve(initial) : loadUserProfile(handle))
         .then((profile) => {
           currentProfile = profile;
-          const isOwn = getAccount()?.profile.handle === profile.handle;
+          const isOwn = isSameHandle(
+            getAccount()?.profile.handle,
+            profile.handle,
+          );
           document.title = `@${handle} | FXTeR`;
           userStatus.hidden = true;
           card.hidden = false;
           fillUserProfile(card, profile, isOwn);
+          syncAnalyticsTabVisibility(isOwn);
           if (profile.headerUrl) {
             bannerCard.classList.remove("is-media-ready");
             bannerCard.classList.add("is-media-loading");
@@ -837,7 +849,7 @@ const mount = async () => {
       const analyticsTabBtn = container.querySelector<HTMLButtonElement>(
         "[data-user-tab=analytics]",
       );
-      const syncAnalyticsTabVisibility = (own: boolean) => {
+      syncAnalyticsTabVisibility = (own: boolean) => {
         if (!analyticsTabBtn) return;
         analyticsTabBtn.hidden = !own;
         if (!own && activeTab === "analytics") {
@@ -845,7 +857,6 @@ const mount = async () => {
           syncTabUi();
         }
       };
-      if (tabsNav) mountGlassTabs(tabsNav);
       const toolsBar = container.querySelector<HTMLElement>(
         "[data-role=user-tools]",
       );
@@ -873,14 +884,37 @@ const mount = async () => {
         }
       };
       syncAnalyticsTabVisibility(
-        getAccount()?.profile.handle === (currentProfile?.handle ?? handle),
+        isSameHandle(
+          getAccount()?.profile.handle,
+          currentProfile?.handle ?? handle,
+        ),
       );
       syncTabUi();
+      if (tabsNav) mountGlassTabs(tabsNav);
       void sessionPromise.then((acc) => {
         syncAnalyticsTabVisibility(
-          acc?.profile.handle === (currentProfile?.handle ?? handle),
+          isSameHandle(acc?.profile.handle, currentProfile?.handle ?? handle),
         );
       });
+      const onAccountChange = () => {
+        const own = isSameHandle(
+          getAccount()?.profile.handle,
+          currentProfile?.handle ?? handle,
+        );
+        syncAnalyticsTabVisibility(own);
+        if (currentProfile) fillUserProfile(card, currentProfile, own);
+      };
+      document.addEventListener("fuckxter:account-change", onAccountChange);
+      document.addEventListener(
+        "astro:before-swap",
+        () => {
+          document.removeEventListener(
+            "fuckxter:account-change",
+            onAccountChange,
+          );
+        },
+        { once: true },
+      );
 
       const renderMediaGallery = (
         posts: Post[],
@@ -1473,7 +1507,7 @@ const mount = async () => {
     fillUserProfile(
       card,
       currentProfile,
-      account?.profile.handle === currentProfile.handle,
+      isSameHandle(account?.profile.handle, currentProfile.handle),
     );
   });
 };

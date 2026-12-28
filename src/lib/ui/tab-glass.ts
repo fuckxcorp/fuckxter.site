@@ -21,9 +21,16 @@ export function mountGlassTabs(nav: HTMLElement): void {
   let suppressUntil = 0;
   let first = true;
   let lastWidth = -1;
-  const active = () =>
-    buttons.find((button) => button.classList.contains("is-active")) ??
-    buttons[0];
+  const visibleButtons = () =>
+    buttons.filter((button) => !button.hidden && button.offsetWidth > 0);
+  const active = () => {
+    const visible = visibleButtons();
+    return (
+      visible.find((button) => button.classList.contains("is-active")) ??
+      visible[0] ??
+      buttons[0]
+    );
+  };
   const place = (left: number, width: number) => {
     if (Math.abs(width - lastWidth) > 0.5) {
       surface.style.width = `${width}px`;
@@ -35,14 +42,19 @@ export function mountGlassTabs(nav: HTMLElement): void {
     const item = metrics.find((item) => item.button === button);
     if (item) place(item.left, item.width);
   };
-  const resize = () => {
+  const measure = () => {
     bounds = nav.getBoundingClientRect();
-    metrics = buttons.map((button) => ({
+    metrics = visibleButtons().map((button) => ({
       button,
       left: button.offsetLeft + 5.6,
       width: Math.max(20, button.offsetWidth - 11.2),
     }));
+    surface.hidden = metrics.length === 0;
     surface.style.height = `${Math.max(16, bounds.height - 14.4)}px`;
+  };
+  const resize = () => {
+    measure();
+    if (!metrics.length) return;
     if (first) {
       surface.style.transition = "none";
       select(active());
@@ -60,13 +72,12 @@ export function mountGlassTabs(nav: HTMLElement): void {
     );
   const drag = () => {
     frame = 0;
-    if (pointer === null) return;
+    if (pointer === null || !metrics.length) return;
     const item = nearest(dragX);
+    const minLeft = metrics[0].left;
+    const maxLeft = metrics.at(-1)!.left;
     place(
-      Math.max(
-        metrics[0].left,
-        Math.min(dragX - item.width / 2, metrics.at(-1)!.left),
-      ),
+      Math.max(minLeft, Math.min(dragX - item.width / 2, maxLeft)),
       item.width,
     );
     buttons.forEach((button) =>
@@ -80,7 +91,8 @@ export function mountGlassTabs(nav: HTMLElement): void {
       !(event.target as Element).closest(".tab")
     )
       return;
-    bounds = nav.getBoundingClientRect();
+    measure();
+    if (!metrics.length) return;
     pointer = event.pointerId;
     dragX = event.clientX - bounds.left;
     startX = event.clientX;
@@ -113,7 +125,7 @@ export function mountGlassTabs(nav: HTMLElement): void {
     buttons.forEach((button) => button.removeAttribute("data-glass-target"));
     if (nav.hasPointerCapture(event.pointerId))
       nav.releasePointerCapture(event.pointerId);
-    if (event.type === "pointerup") {
+    if (event.type === "pointerup" && metrics.length) {
       suppressUntil = performance.now() + 400;
       const item = nearest(event.clientX - bounds.left);
       item.button.click();
@@ -133,24 +145,30 @@ export function mountGlassTabs(nav: HTMLElement): void {
   const keydown = (event: KeyboardEvent) => {
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     const button = (event.target as Element).closest<HTMLButtonElement>(".tab");
-    if (!button) return;
+    const visible = visibleButtons();
+    if (!button || !visible.length) return;
     event.preventDefault();
-    const index = buttons.indexOf(button);
+    const index = visible.indexOf(button);
+    if (index < 0) return;
     const next =
       event.key === "Home"
         ? 0
         : event.key === "End"
-          ? buttons.length - 1
-          : (index + (event.key === "ArrowLeft" ? -1 : 1) + buttons.length) %
-            buttons.length;
-    buttons[next].focus({ preventScroll: true });
-    buttons[next].click();
+          ? visible.length - 1
+          : (index + (event.key === "ArrowLeft" ? -1 : 1) + visible.length) %
+            visible.length;
+    visible[next].focus({ preventScroll: true });
+    visible[next].click();
   };
-  const sync = () => {
+  const sync = (records?: MutationRecord[]) => {
+    if (records?.some((record) => record.attributeName === "hidden")) {
+      measure();
+    }
+    const current = active();
     buttons.forEach((button) =>
-      button.setAttribute("aria-pressed", String(button === active())),
+      button.setAttribute("aria-pressed", String(button === current)),
     );
-    if (pointer === null) select(active());
+    if (pointer === null) select(current);
   };
   const pause = () => {
     if (!document.hidden && !root.classList.contains("menu-open")) return;
@@ -169,11 +187,11 @@ export function mountGlassTabs(nav: HTMLElement): void {
   const sizeObserver = new ResizeObserver(resize);
   sizeObserver.observe(nav);
   buttons.forEach((button) => sizeObserver.observe(button));
-  const tabObserver = new MutationObserver(sync);
+  const tabObserver = new MutationObserver((records) => sync(records));
   buttons.forEach((button) =>
     tabObserver.observe(button, {
       attributes: true,
-      attributeFilter: ["class"],
+      attributeFilter: ["class", "hidden"],
     }),
   );
   const menuObserver = new MutationObserver(pause);
