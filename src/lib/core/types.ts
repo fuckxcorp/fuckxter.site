@@ -40,6 +40,7 @@ export type {
   PasskeyRegistrationOptions,
   Post,
   PostMedia,
+  PostMentionInfo,
   PostPoll,
   PostPollOption,
   PostStats,

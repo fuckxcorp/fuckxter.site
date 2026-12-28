@@ -17,7 +17,7 @@ export type RichTextToken =
   | { kind: "strike"; value: string };
 
 const RICH_PATTERN =
-  /(fk:\/\/https?:\/\/[^\s<>"']+|https?:\/\/[^\s<>"']+|(?<![\p{L}\p{N}_])#([\p{L}\p{N}_]{1,40})|(?<![\p{L}\p{N}_@])@([\p{L}\p{N}_-]{2,32}))/giu;
+  /(fk:\/\/https?:\/\/[^\s<>"']+|https?:\/\/[^\s<>"']+|(?<![A-Za-z0-9_])#([\p{L}\p{N}_]{1,40})|(?<![A-Za-z0-9._%+-])@([\p{L}\p{N}\p{M}_-]{2,32}))/giu;
 const INLINE_MD_PATTERN =
   /(`([^`\n]{1,120})`|~~([^\n~]{1,200})~~|\*\*([^\n*]{1,240})\*\*|(?<!\*)\*([^\s*\n][^\n*]{0,200}?)\*(?!\*))/gu;
 const TRAILING_PUNCTUATION = /[.,!?;:，。！？；：)}\]》”’"']+$/u;
@@ -144,9 +144,16 @@ export function escapeHtml(value: string): string {
     .replace(/'/g, "&#39;");
 }
 
+export interface RichMentionTarget {
+  handle: string;
+  nameGradient?: string | null;
+  accentColor?: string | null;
+}
+
 export function renderRichTextHtml(
   value: string,
   allowMarkdown = false,
+  mentions?: Record<string, RichMentionTarget>,
 ): string {
   return tokenizeRichText(value, allowMarkdown)
     .map((token) => {
@@ -157,7 +164,20 @@ export function renderRichTextHtml(
         return `<a class="inline-link inline-hashtag" href="${escapeHtml(token.href)}">${escapeHtml(token.label)}</a>`;
       }
       if (token.kind === "mention") {
-        return `<a class="inline-link inline-mention" href="${escapeHtml(token.href)}">${escapeHtml(token.label)}</a>`;
+        const info = mentions?.[token.handle.normalize("NFKC").toLowerCase()];
+        if (mentions && !info) {
+          return escapeHtml(token.label);
+        }
+        const targetHandle = info?.handle ?? token.handle;
+        const gradAttr =
+          info?.nameGradient && info.nameGradient !== "none"
+            ? ` data-name-gradient="${escapeHtml(info.nameGradient)}"`
+            : "";
+        const colorAttr =
+          !gradAttr && info?.accentColor
+            ? ` style="color:${escapeHtml(info.accentColor)}"`
+            : "";
+        return `<a class="inline-link inline-mention" href="/user/${encodeURIComponent(targetHandle)}"${gradAttr}${colorAttr}>@${escapeHtml(targetHandle)}</a>`;
       }
       if (token.kind === "bold") {
         return `<strong class="md-bold">${escapeHtml(token.value)}</strong>`;

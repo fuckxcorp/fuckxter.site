@@ -26,8 +26,10 @@ export const feedRoutes: RouteHandler = async ({
   }
 
   if (parts[1] === "timeline") {
-    await limitRead(env, request, "read");
-    const user = await getOptionalUser(request, env);
+    const [, user] = await Promise.all([
+      limitRead(env, request, "read"),
+      getOptionalUser(request, env),
+    ]);
     const page = await getTimeline(
       env,
       user?.id ?? null,
@@ -53,8 +55,10 @@ export const feedRoutes: RouteHandler = async ({
   }
 
   if (parts[1] === "search") {
-    await limitRead(env, request, "search");
-    const user = await getOptionalUser(request, env);
+    const [, user] = await Promise.all([
+      limitRead(env, request, "search"),
+      getOptionalUser(request, env),
+    ]);
     const query = url.searchParams.get("q") ?? "";
     const [postResult, users] = await Promise.all([
       searchPosts(env, user?.id ?? null, query),

@@ -1,6 +1,6 @@
-const MIN_MS = 120;
-const EXIT_MS = 180;
-const SAFETY_MS = 1200;
+const MIN_MS = 60;
+const EXIT_MS = 140;
+const SAFETY_MS = 1000;
 
 /**
  * 首页里那段内联脚本靠 sessionStorage 判断「这个会话已经播过开屏」，

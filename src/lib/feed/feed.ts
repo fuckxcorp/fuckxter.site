@@ -896,12 +896,18 @@ export function mountFeed(container: HTMLElement): FeedControls {
       .filter((post) => !postsById.has(post.id) && !isPostMuted(post))
       .map((post, index) => {
         const node = renderPost(post, true, true);
-        // 首屏前两条带图帖优先加载封面图，直接拉高 LCP 而不改任何布局与视觉
-        if (isInitialBatch && index < 2) {
+        // 首屏前四条帖子优先加载封面图与头像，拉高多列首屏 LCP 而不改任何布局与视觉
+        if (isInitialBatch && index < 4) {
           const hero = node.querySelector<HTMLImageElement>(".media-image");
           if (hero) {
             hero.loading = "eager";
-            hero.fetchPriority = "high";
+            hero.fetchPriority = index < 2 ? "high" : "auto";
+          }
+          const avatarImg =
+            node.querySelector<HTMLImageElement>(".avatar-image");
+          if (avatarImg) {
+            avatarImg.loading = "eager";
+            avatarImg.fetchPriority = "auto";
           }
         }
         postsById.set(post.id, post);
@@ -1426,7 +1432,38 @@ export function mountFeed(container: HTMLElement): FeedControls {
     attributeFilter: ["hidden"],
   });
 
+  const prewarmingTabs = new Set<FeedTab>();
+  const prewarmTab = (targetTab: FeedTab) => {
+    if (
+      disposed ||
+      targetTab === state.tab ||
+      prewarmingTabs.has(targetTab) ||
+      readCachedFeed(targetTab)
+    ) {
+      return;
+    }
+    if (targetTab === "following" && !getAccount()) return;
+    prewarmingTabs.add(targetTab);
+    void getTimeline(targetTab, null)
+      .then((page) => {
+        if (!disposed) writeCachedFeed(targetTab, page);
+      })
+      .catch(() => {})
+      .finally(() => {
+        prewarmingTabs.delete(targetTab);
+      });
+  };
+
   for (const tab of tabs) {
+    const tabId = tab.dataset.tab as FeedTab | undefined;
+    if (tabId) {
+      tab.addEventListener("pointerenter", () => prewarmTab(tabId), {
+        passive: true,
+      });
+      tab.addEventListener("focus", () => prewarmTab(tabId), {
+        passive: true,
+      });
+    }
     tab.addEventListener("click", () => {
       const next = tab.dataset.tab as FeedTab | undefined;
       if (!next) return;

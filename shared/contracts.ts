@@ -139,6 +139,15 @@ export interface PostPoll {
   viewerChoice: number | null;
 }
 
+export interface PostMentionInfo {
+  userId: string;
+  handle: string;
+  name: string;
+  verified?: boolean;
+  nameGradient?: NameGradientId | null;
+  accentColor?: string | null;
+}
+
 export interface Post {
   id: string;
   slug: string;
@@ -148,6 +157,7 @@ export interface Post {
   author: FeedUser;
   text: string;
   contentWarning?: string | null;
+  mentions?: Record<string, PostMentionInfo>;
   pinned?: boolean;
   poll?: PostPoll | null;
   createdAt: string;
@@ -588,6 +598,9 @@ export interface SessionItem {
   id: string;
   userAgent: string;
   deviceLabel: string;
+  ipAddress: string | null;
+  ipLocation: string | null;
+  lastSeenAt: string | null;
   createdAt: string;
   expiresAt: string;
   isCurrent: boolean;

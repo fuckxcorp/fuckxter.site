@@ -642,6 +642,16 @@
   margin-top: 0.4rem;
 }
 
+.admin-more-wrap {
+  display: flex;
+  justify-content: center;
+  margin-top: 1rem;
+}
+
+.admin-more-wrap[hidden] {
+  display: none;
+}
+
 .admin-section .admin-empty {
   background: var(--color-bg);
 }

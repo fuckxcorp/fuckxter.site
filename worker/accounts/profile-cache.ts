@@ -1,4 +1,5 @@
 import type { Env } from "../shared/platform";
+import { headerMetaCacheKey, profileBgMetaCacheKey } from "./avatar";
 import { usernameKey } from "./usernames";
 
 const TTL = 60;
@@ -36,5 +37,11 @@ export async function clearProfileCache(
   ...handles: string[]
 ): Promise<void> {
   if (!env.KV) return;
-  await Promise.all(handles.map((handle) => env.KV.delete(key(handle))));
+  await Promise.all(
+    handles.flatMap((handle) => [
+      env.KV.delete(key(handle)),
+      env.KV.delete(headerMetaCacheKey(handle)),
+      env.KV.delete(profileBgMetaCacheKey(handle)),
+    ]),
+  );
 }

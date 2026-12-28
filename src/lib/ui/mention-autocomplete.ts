@@ -86,7 +86,9 @@ export function attachMentionAutocomplete(
   const onInput = () => {
     const pos = textarea.selectionStart ?? textarea.value.length;
     const prefix = textarea.value.slice(0, pos);
-    const match = /(?:^|[\s(（【])@([\p{L}\p{N}_-]{1,24})$/u.exec(prefix);
+    const match = /(?:^|[^A-Za-z0-9._%+-])@([\p{L}\p{N}\p{M}_-]{1,24})$/u.exec(
+      prefix,
+    );
     if (!match) {
       close();
       return;

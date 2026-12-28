@@ -1,8 +1,14 @@
-import type { Post, PostMedia, PostVisibility } from "../../shared/contracts";
-import { MAX_POST_MEDIA } from "../../shared/rich-text";
+import type {
+  Post,
+  PostMedia,
+  PostMentionInfo,
+  PostVisibility,
+} from "../../shared/contracts";
+import { extractMentions, MAX_POST_MEDIA } from "../../shared/rich-text";
 import type { Env, PostRow } from "../shared/platform";
 import { buildAvatarUrl } from "../accounts/avatar";
 import { hasVerifiedPerks, parseCosmetics } from "../accounts/extras";
+import { usernameKey } from "../accounts/usernames";
 import { attachPollsToPosts } from "./polls";
 
 export function normalizeVisibility(value: unknown): PostVisibility {
@@ -195,6 +201,123 @@ export async function allPosts<T extends PostRow>(
   return result.results ?? [];
 }
 
+interface MentionUserRow {
+  post_id?: string;
+  mention_key?: string;
+  handle_key?: string;
+  id: string;
+  handle: string;
+  name: string;
+  verified: number;
+  trial_ends_at?: string | null;
+  cosmetics_json?: string | null;
+}
+
+function toMentionInfo(row: MentionUserRow): PostMentionInfo {
+  const verified = hasVerifiedPerks(row);
+  const cosmetics = parseCosmetics(row.cosmetics_json, verified);
+  return {
+    userId: row.id,
+    handle: row.handle,
+    name: row.name,
+    verified,
+    nameGradient: cosmetics?.nameGradient ?? null,
+    accentColor: cosmetics?.accentColor ?? null,
+  };
+}
+
+/**
+ * 批量解析帖子中的所有 @提及：
+ * 1) 優先讀 post_mentions（按 user_id 關聯，對方改名後自動顯示最新 @handle）；
+ * 2) 舊帖子未寫入 post_mentions 時按當前 handle_key 回退查詢；
+ * 3) 只對真實存在的未註銷用戶輸出映射，不存在的 @文字 前端不變色不跳轉；
+ * 4) 附帶被 @ 用戶即時認證狀態、漸變暱稱與強調色，動態同步配色。
+ */
+async function attachMentionsToPosts(env: Env, posts: Post[]): Promise<void> {
+  const targets: Post[] = [];
+  for (const post of posts) {
+    targets.push(post);
+    if (post.source) targets.push(post.source);
+  }
+  const postsWithAt = targets.filter((p) => p.text.includes("@"));
+  if (postsWithAt.length === 0) return;
+
+  const postIds = [...new Set(postsWithAt.map((p) => p.id))];
+  const mapByPost = new Map<string, Record<string, PostMentionInfo>>();
+  for (const p of postsWithAt) {
+    mapByPost.set(p.id, {});
+  }
+
+  try {
+    const idPlaceholders = postIds.map(() => "?").join(", ");
+    const saved = await env.DB.prepare(
+      `SELECT
+         pm.post_id,
+         pm.mention_key,
+         u.id,
+         u.handle,
+         u.name,
+         u.verified,
+         u.trial_ends_at,
+         u.cosmetics_json
+       FROM post_mentions pm
+       JOIN users u ON u.id = pm.mentioned_user_id AND u.deleted_at IS NULL
+       WHERE pm.post_id IN (${idPlaceholders})`,
+    )
+      .bind(...postIds)
+      .all<MentionUserRow>();
+    for (const row of saved.results ?? []) {
+      if (!row.post_id || !row.mention_key) continue;
+      const bucket = mapByPost.get(row.post_id);
+      if (bucket) {
+        bucket[row.mention_key] = toMentionInfo(row);
+      }
+    }
+  } catch {
+    // 若遷移尚未執行，優雅降級到 handle_key 查詢
+  }
+
+  const missingKeys = new Set<string>();
+  const postRawKeys = new Map<string, string[]>();
+  for (const p of postsWithAt) {
+    const bucket = mapByPost.get(p.id)!;
+    const keys = extractMentions(p.text).map(usernameKey).filter(Boolean);
+    postRawKeys.set(p.id, keys);
+    for (const key of keys) {
+      if (!bucket[key]) missingKeys.add(key);
+    }
+  }
+
+  if (missingKeys.size > 0) {
+    const keyList = [...missingKeys];
+    const placeholders = keyList.map(() => "?").join(", ");
+    const resolved = await env.DB.prepare(
+      `SELECT handle_key, id, handle, name, verified, trial_ends_at, cosmetics_json
+       FROM users
+       WHERE handle_key IN (${placeholders}) AND deleted_at IS NULL`,
+    )
+      .bind(...keyList)
+      .all<MentionUserRow>();
+    const byKey = new Map<string, PostMentionInfo>();
+    for (const row of resolved.results ?? []) {
+      if (row.handle_key) byKey.set(row.handle_key, toMentionInfo(row));
+    }
+    for (const p of postsWithAt) {
+      const bucket = mapByPost.get(p.id)!;
+      for (const key of postRawKeys.get(p.id) ?? []) {
+        if (!bucket[key]) {
+          const hit = byKey.get(key);
+          if (hit) bucket[key] = hit;
+        }
+      }
+    }
+  }
+
+  for (const p of postsWithAt) {
+    p.mentions = mapByPost.get(p.id) ?? {};
+  }
+}
+
 /**
  * 批量序列化帖子列表：将所有转发/引用的原帖合并为一次 IN 查询，彻底消除 N+1。
  */
@@ -246,7 +369,10 @@ export async function serializePosts(
     }
     return post;
   });
-  await attachPollsToPosts(env, posts, viewerId);
+  await Promise.all([
+    attachPollsToPosts(env, posts, viewerId),
+    attachMentionsToPosts(env, posts),
+  ]);
   return posts;
 }
 

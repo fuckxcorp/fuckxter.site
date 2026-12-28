@@ -6,7 +6,13 @@ import {
 import { getLinkPreview, votePostPoll } from "../api/posts";
 import { getLocale, t } from "../i18n";
 import { postPath } from "../core/urls";
-import type { Post, PostMedia, PostPoll, UserCosmetics } from "../core/types";
+import type {
+  Post,
+  PostMedia,
+  PostMentionInfo,
+  PostPoll,
+  UserCosmetics,
+} from "../core/types";
 import { apiEndpoint } from "../core/http";
 
 export const ICONS = {
@@ -374,6 +380,7 @@ export function animateFlipReorder(
 export function renderRichText(
   value: string,
   allowMarkdown = false,
+  mentions?: Record<string, PostMentionInfo>,
 ): DocumentFragment {
   const fragment = document.createDocumentFragment();
   for (const token of tokenizeRichText(value, allowMarkdown)) {
@@ -389,10 +396,23 @@ export function renderRichText(
       continue;
     }
     if (token.kind === "mention") {
-      const link = el("a", "inline-link");
-      link.href = token.href;
-      link.dataset.mention = token.handle;
-      link.textContent = token.label;
+      const key = token.handle.normalize("NFKC").toLowerCase();
+      const info = mentions?.[key];
+      // 若後端已解析 mentions 映射但找不到該帳號，說明是不存在的用戶，保持普通正文不變色不跳轉
+      if (mentions && !info) {
+        fragment.append(document.createTextNode(token.label));
+        continue;
+      }
+      const targetHandle = info?.handle ?? token.handle;
+      const link = el("a", "inline-link inline-mention");
+      link.href = `/user/${encodeURIComponent(targetHandle)}`;
+      link.dataset.mention = targetHandle;
+      link.textContent = `@${targetHandle}`;
+      if (info?.nameGradient && info.nameGradient !== "none") {
+        link.dataset.nameGradient = info.nameGradient;
+      } else if (info?.accentColor) {
+        link.style.color = info.accentColor;
+      }
       fragment.append(link);
       continue;
     }
@@ -840,6 +860,7 @@ export function authorAvatar(
   const fallback = el("span", "avatar-fallback");
   fallback.textContent = [...name.trim()][0]?.toLocaleUpperCase() ?? "?";
   const image = el("img", "avatar-image");
+  const hasRealAvatar = Boolean(avatarUrl);
   image.src =
     avatarUrl && avatarUrl.startsWith("/")
       ? apiEndpoint(avatarUrl)
@@ -848,6 +869,12 @@ export function authorAvatar(
   image.loading = "lazy";
   image.decoding = "async";
   image.fetchPriority = "low";
+  if (hasRealAvatar) {
+    avatar.classList.add("has-avatar-image");
+    image.addEventListener("error", () => {
+      avatar.classList.remove("has-avatar-image");
+    });
+  }
   avatar.append(fallback, image);
   avatar.title = `查看 @${handle} 的主页`;
   avatar.setAttribute("aria-label", `查看 ${name}（@${handle}）的主页`);
@@ -1068,7 +1095,9 @@ export function renderPost(
 
   const contentWrap = el("div", "post-content-inner");
   const text = el("p", "post-text");
-  text.append(renderRichText(post.text, Boolean(post.author.verified)));
+  text.append(
+    renderRichText(post.text, Boolean(post.author.verified), post.mentions),
+  );
   if (post.repostKind !== "repost") contentWrap.append(text);
   if (post.repostKind) contentWrap.append(renderPostSource(post, carousel));
   if (post.media?.length && post.repostKind !== "repost")

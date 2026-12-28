@@ -456,7 +456,9 @@ function renderOriginPost(post: Post): HTMLElement {
 
   const contentWrap = el("div", "post-content-inner");
   const text = el("p", "thread-text");
-  text.append(renderRichText(post.text, Boolean(post.author.verified)));
+  text.append(
+    renderRichText(post.text, Boolean(post.author.verified), post.mentions),
+  );
   if (post.repostKind !== "repost") contentWrap.append(text);
   if (post.repostKind) contentWrap.append(renderPostSource(post));
   if (post.media?.length && post.repostKind !== "repost") {

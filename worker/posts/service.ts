@@ -272,23 +272,39 @@ export async function createPost(
       if (poll) {
         await savePostPoll(env, id, poll);
       }
-      if (visibility !== "private") {
-        const mentioned = extractMentions(cleanText);
-        if (mentioned.length) {
+      const mentioned = extractMentions(cleanText);
+      const handleKeys = [
+        ...new Set(mentioned.map(usernameKey).filter(Boolean)),
+      ];
+      if (handleKeys.length) {
+        const placeholders = handleKeys.map(() => "?").join(", ");
+        const targets = await env.DB.prepare(
+          `SELECT id, handle_key FROM users WHERE handle_key IN (${placeholders}) AND deleted_at IS NULL`,
+        )
+          .bind(...handleKeys)
+          .all<{ id: string; handle_key: string }>();
+        const foundTargets = targets.results ?? [];
+        if (foundTargets.length) {
+          try {
+            await env.DB.batch(
+              foundTargets.map((target) =>
+                env.DB.prepare(
+                  `INSERT OR REPLACE INTO post_mentions (post_id, mention_key, mentioned_user_id)
+                   VALUES (?, ?, ?)`,
+                ).bind(id, target.handle_key, target.id),
+              ),
+            );
+          } catch {}
+        }
+        if (visibility !== "private" && foundTargets.length) {
           const authorRow = await env.DB.prepare(
             "SELECT handle, name FROM users WHERE id = ?",
           )
             .bind(authorId)
             .first<{ handle: string; name: string }>();
-          const handleKeys = mentioned.map(usernameKey).filter(Boolean);
-          if (authorRow && handleKeys.length) {
-            const placeholders = handleKeys.map(() => "?").join(", ");
-            const targets = await env.DB.prepare(
-              `SELECT id FROM users WHERE handle_key IN (${placeholders}) AND deleted_at IS NULL AND id != ?`,
-            )
-              .bind(...handleKeys, authorId)
-              .all<{ id: string }>();
-            for (const target of targets.results ?? []) {
+          if (authorRow) {
+            for (const target of foundTargets) {
+              if (target.id === authorId) continue;
               await createNotification(env, {
                 recipientId: target.id,
                 actorId: authorId,
@@ -401,6 +417,38 @@ export async function updatePost(
           ]),
     )
     .run();
+  try {
+    const nextKeys = [
+      ...new Set(extractMentions(cleanText).map(usernameKey).filter(Boolean)),
+    ];
+    if (nextKeys.length === 0) {
+      await env.DB.prepare("DELETE FROM post_mentions WHERE post_id = ?")
+        .bind(postId)
+        .run();
+    } else {
+      const keepPlaceholders = nextKeys.map(() => "?").join(", ");
+      await env.DB.prepare(
+        `DELETE FROM post_mentions WHERE post_id = ? AND mention_key NOT IN (${keepPlaceholders})`,
+      )
+        .bind(postId, ...nextKeys)
+        .run();
+      const targets = await env.DB.prepare(
+        `SELECT id, handle_key FROM users WHERE handle_key IN (${keepPlaceholders}) AND deleted_at IS NULL`,
+      )
+        .bind(...nextKeys)
+        .all<{ id: string; handle_key: string }>();
+      if (targets.results?.length) {
+        await env.DB.batch(
+          targets.results.map((target) =>
+            env.DB.prepare(
+              `INSERT OR IGNORE INTO post_mentions (post_id, mention_key, mentioned_user_id)
+               VALUES (?, ?, ?)`,
+            ).bind(postId, target.handle_key, target.id),
+          ),
+        );
+      }
+    }
+  } catch {}
   return getPostByID(env, userId, postId);
 }
 

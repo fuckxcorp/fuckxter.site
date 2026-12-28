@@ -877,17 +877,17 @@
 .passkey-item-badge {
   display: inline-flex;
   align-items: center;
-  padding: 0.1rem 0.48rem;
+  padding: 0.12rem 0.52rem;
   border-radius: 999px;
-  background: color-mix(in srgb, #003d84 14%, transparent);
-  color: #004c9e;
+  background: var(--ink);
+  color: var(--ink-text);
   font-size: 0.72rem;
   font-weight: 700;
 }
 
 [data-theme="dark"] .passkey-item-badge {
-  background: color-mix(in srgb, #4f9cff 18%, transparent);
-  color: #82b9ff;
+  background: var(--ink);
+  color: var(--ink-text);
 }
 
 .passkey-item-meta {

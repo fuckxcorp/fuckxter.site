@@ -260,8 +260,8 @@ export async function listAdminPosts(
   const q = url.searchParams.get("q")?.trim() ?? "";
   const handle = url.searchParams.get("handle")?.trim().replace(/^@/, "") ?? "";
   const visibility = url.searchParams.get("visibility")?.trim() ?? "";
-  const limit = clampInt(url.searchParams.get("limit"), 30, 1, 100);
-  const offset = clampInt(url.searchParams.get("offset"), 0, 0, 10_000);
+  const limit = clampInt(url.searchParams.get("limit"), 50, 1, 100);
+  const offset = clampInt(url.searchParams.get("offset"), 0, 0, 1_000_000);
 
   const conditions = ["p.deleted_at IS NULL"];
   const params: unknown[] = [];
@@ -344,8 +344,8 @@ export async function listAdminUsers(
 ): Promise<{ users: AdminUserItem[]; total: number }> {
   const q = url.searchParams.get("q")?.trim() ?? "";
   const filter = url.searchParams.get("filter")?.trim() ?? "all";
-  const limit = clampInt(url.searchParams.get("limit"), 30, 1, 100);
-  const offset = clampInt(url.searchParams.get("offset"), 0, 0, 10_000);
+  const limit = clampInt(url.searchParams.get("limit"), 50, 1, 100);
+  const offset = clampInt(url.searchParams.get("offset"), 0, 0, 1_000_000);
   const nowMs = Date.now();
 
   const conditions = ["u.deleted_at IS NULL"];
@@ -502,8 +502,8 @@ export async function listAdminComments(
   const q = url.searchParams.get("q")?.trim() ?? "";
   const handle = url.searchParams.get("handle")?.trim().replace(/^@/, "") ?? "";
   const postId = url.searchParams.get("postId")?.trim() ?? "";
-  const limit = clampInt(url.searchParams.get("limit"), 30, 1, 100);
-  const offset = clampInt(url.searchParams.get("offset"), 0, 0, 10_000);
+  const limit = clampInt(url.searchParams.get("limit"), 50, 1, 100);
+  const offset = clampInt(url.searchParams.get("offset"), 0, 0, 1_000_000);
 
   const conditions = ["c.deleted_at IS NULL", "p.deleted_at IS NULL"];
   const params: unknown[] = [];

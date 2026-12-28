@@ -1,4 +1,4 @@
-const CACHE_NAME = "fxter-pwa-v1";
+const CACHE_NAME = "fxter-pwa-v2";
 const STATIC_ASSETS = [
   "/manifest.webmanifest",
   "/fuckxter_logo.avif",
@@ -48,9 +48,11 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (
+    url.pathname.startsWith("/_astro/") ||
     url.pathname.startsWith("/fonts/") ||
     url.pathname.endsWith(".avif") ||
-    url.pathname.endsWith(".woff2")
+    url.pathname.endsWith(".woff2") ||
+    url.pathname.endsWith(".svg")
   ) {
     event.respondWith(
       caches.match(req).then(

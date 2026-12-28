@@ -53,7 +53,11 @@ async function collection({ request, env, parts, method }: RouteContext) {
   if (parts[2] === "link-preview" && parts.length === 3 && method === "GET") {
     const targetUrl = new URL(request.url).searchParams.get("url") ?? "";
     const preview = await fetchLinkPreview(env, targetUrl);
-    return json({ preview }, request, env);
+    return json({ preview }, request, env, {
+      headers: {
+        "Cache-Control": "public, max-age=600, stale-while-revalidate=3600",
+      },
+    });
   }
 
   if (parts[2] === "views" && parts.length === 3 && method === "POST") {

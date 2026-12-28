@@ -59,6 +59,66 @@ export function clearAdminReturnCookie(request: Request): string {
   return sessionCookie(request, "", 0, ADMIN_RETURN_COOKIE);
 }
 
+export interface SessionClientMeta {
+  userAgent: string | null;
+  ipAddress: string | null;
+  ipLocation: string | null;
+}
+
+export function extractSessionMeta(request: Request): SessionClientMeta {
+  const rawUa = (request.headers.get("User-Agent") ?? "").trim();
+  let userAgent: string | null = rawUa ? rawUa.slice(0, 280) : null;
+  if (!userAgent) {
+    const chPlatform = (request.headers.get("Sec-CH-UA-Platform") ?? "")
+      .replace(/^"+|"+$/g, "")
+      .trim();
+    const chUa = (request.headers.get("Sec-CH-UA") ?? "").trim();
+    const combined = [chPlatform, chUa].filter(Boolean).join(" ").trim();
+    if (combined) userAgent = combined.slice(0, 280);
+  }
+
+  const forwarded = (request.headers.get("X-Forwarded-For") ?? "")
+    .split(",")[0]
+    ?.trim();
+  let ipAddress =
+    request.headers.get("CF-Connecting-IP")?.trim() ||
+    forwarded ||
+    request.headers.get("X-Real-IP")?.trim() ||
+    request.headers.get("True-Client-IP")?.trim() ||
+    null;
+
+  if (!ipAddress) {
+    try {
+      const host = new URL(request.url).hostname;
+      if (host === "127.0.0.1" || host === "localhost" || host === "::1") {
+        ipAddress = "127.0.0.1";
+      }
+    } catch {
+      // ignore invalid URL
+    }
+  }
+  if (ipAddress) ipAddress = ipAddress.slice(0, 64);
+
+  let ipLocation: string | null = null;
+  const cf = (request as Request & { cf?: Record<string, unknown> }).cf;
+  if (cf && typeof cf === "object") {
+    const city = typeof cf.city === "string" ? cf.city.trim() : "";
+    const region = typeof cf.region === "string" ? cf.region.trim() : "";
+    const country = typeof cf.country === "string" ? cf.country.trim() : "";
+    const parts: string[] = [];
+    if (city) parts.push(city);
+    if (region && region.toLowerCase() !== city.toLowerCase()) {
+      parts.push(region);
+    }
+    if (country && country.toLowerCase() !== region.toLowerCase()) {
+      parts.push(country);
+    }
+    if (parts.length) ipLocation = parts.join(", ").slice(0, 96);
+  }
+
+  return { userAgent, ipAddress, ipLocation };
+}
+
 export async function createSession(
   env: Env,
   userId: string,
@@ -68,14 +128,43 @@ export async function createSession(
   const token = randomToken();
   const tokenHash = await sha256(token);
   const now = Date.now();
-  const ua = (request.headers.get("User-Agent") ?? "").slice(0, 240) || null;
+  const meta = extractSessionMeta(request);
   await env.DB.prepare(
-    `INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at, user_agent)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at, user_agent, ip_address, ip_location, last_seen_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
-    .bind(randomID(), userId, tokenHash, now + ttlSeconds * 1000, now, ua)
+    .bind(
+      randomID(),
+      userId,
+      tokenHash,
+      now + ttlSeconds * 1000,
+      now,
+      meta.userAgent,
+      meta.ipAddress,
+      meta.ipLocation,
+      now,
+    )
     .run();
   return sessionCookie(request, token, ttlSeconds, SESSION_COOKIE);
+}
+
+export async function touchSessionMeta(
+  env: Env,
+  sessionId: string,
+  request: Request,
+): Promise<void> {
+  const meta = extractSessionMeta(request);
+  const now = Date.now();
+  await env.DB.prepare(
+    `UPDATE sessions
+     SET user_agent = COALESCE(?, user_agent),
+         ip_address = COALESCE(?, ip_address),
+         ip_location = COALESCE(?, ip_location),
+         last_seen_at = ?
+     WHERE id = ?`,
+  )
+    .bind(meta.userAgent, meta.ipAddress, meta.ipLocation, now, sessionId)
+    .run();
 }
 
 export async function getImpersonationInfo(

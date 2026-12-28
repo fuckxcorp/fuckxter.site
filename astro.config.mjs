@@ -2,6 +2,9 @@ import { defineConfig, envField } from "astro/config";
 import { languages } from "./src/lib/i18n/locales.ts";
 
 export default defineConfig({
+  prefetch: {
+    defaultStrategy: "hover",
+  },
   i18n: {
     defaultLocale: "zh-CN",
     locales: languages.map((language) => language.code),

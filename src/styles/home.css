@@ -950,6 +950,87 @@
   backdrop-filter: blur(3px);
   mask-image: linear-gradient(135deg, transparent 25%, #000 70%);
 }
+
+/* 首頁左上角羽化方頭像專用認證光邊：貼合卡片左上圓角，不用圓形旋轉圈避免被羽化遮罩截斷 */
+.feed-columns .post > .avatar[data-avatar-frame] {
+  overflow: hidden !important;
+}
+
+.feed-columns .post > .avatar[data-avatar-frame] .avatar-image,
+.feed-columns .post > .avatar[data-avatar-frame] .avatar-fallback {
+  border-radius: 0 !important;
+}
+
+.feed-columns .post > .avatar[data-avatar-frame]::after {
+  inset: 0;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  animation: none;
+  -webkit-mask: linear-gradient(135deg, transparent 25%, #000 70%);
+  mask-image: linear-gradient(135deg, transparent 25%, #000 70%);
+  mask-composite: add;
+  -webkit-mask-composite: source-over;
+}
+
+.feed-columns .post > .avatar[data-avatar-frame]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: 13px 0 0 0;
+  padding: 2.5px 0 0 2.5px;
+  pointer-events: none;
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  background-size: 200% 200%;
+  animation: fxter-corner-sheen 4.5s ease-in-out infinite;
+}
+
+@keyframes fxter-corner-sheen {
+  0%,
+  100% {
+    background-position: 0% 0%;
+    opacity: 0.82;
+  }
+  50% {
+    background-position: 100% 100%;
+    opacity: 1;
+  }
+}
+
+.feed-columns .post > .avatar[data-avatar-frame="fxter-kinetic"]::before {
+  background-image: linear-gradient(
+    135deg,
+    var(--frame-accent, #003d84),
+    #38bdf8,
+    #004c9e
+  );
+}
+
+.feed-columns .post > .avatar[data-avatar-frame="cyber-prism"]::before {
+  background-image: linear-gradient(135deg, #06b6d4, #8b5cf6, #ec4899);
+}
+
+.feed-columns .post > .avatar[data-avatar-frame="gold-crown"]::before {
+  background-image: linear-gradient(135deg, #f59e0b, #fde047, #b45309);
+}
+
+.feed-columns .post > .avatar[data-avatar-frame="sakura-glow"]::before {
+  background-image: linear-gradient(135deg, #f472b6, #fbcfe8, #fb7185);
+}
+
+.feed-columns .post > .avatar[data-avatar-frame="abyss-pulse"]::before {
+  background-image: linear-gradient(135deg, #312e81, #7c3aed, #38bdf8);
+}
+
+.feed-columns .post > .avatar[data-avatar-frame="glitch-scan"]::before {
+  background-image: linear-gradient(135deg, #06b6d4, #f43f5e, #06b6d4);
+}
 .feed-columns .post > .post-body {
   margin-left: calc(58px + 0.75rem);
 }

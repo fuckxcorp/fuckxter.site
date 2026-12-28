@@ -729,7 +729,16 @@ export function mountSecuritySettings(
           }
           const meta = document.createElement("span");
           meta.className = "passkey-item-meta";
-          meta.textContent = `${t("登录于")} ${formatPasskeyDate(item.createdAt)}`;
+          const metaParts: string[] = [];
+          if (item.ipAddress) {
+            const loc = item.ipLocation ? ` (${item.ipLocation})` : "";
+            metaParts.push(`IP ${item.ipAddress}${loc}`);
+          }
+          metaParts.push(`${t("登录于")} ${formatPasskeyDate(item.createdAt)}`);
+          meta.textContent = metaParts.join(" · ");
+          if (item.userAgent) {
+            meta.title = item.userAgent;
+          }
           info.append(head, meta);
 
           const actions = document.createElement("div");

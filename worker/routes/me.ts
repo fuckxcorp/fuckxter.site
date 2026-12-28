@@ -38,6 +38,7 @@ import {
   clearSessionCookie,
   createSession,
   requireUser,
+  touchSessionMeta,
 } from "../accounts/security";
 import { clearAvatar, clearHeader } from "../accounts/users";
 import {
@@ -100,7 +101,12 @@ export const meRoutes: RouteHandler = async ({
   const user = await requireUser(request, env);
 
   if (parts.length === 3 && parts[2] === "heartbeat" && method === "POST") {
-    context.waitUntil(recordUserPresence(env, user.id));
+    context.waitUntil(
+      Promise.all([
+        recordUserPresence(env, user.id),
+        touchSessionMeta(env, user.session_id, request),
+      ]),
+    );
     return json({ ok: true }, request, env);
   }
 
@@ -212,6 +218,7 @@ export const meRoutes: RouteHandler = async ({
 
   if (parts[2] === "sessions") {
     if (parts.length === 3 && method === "GET") {
+      await touchSessionMeta(env, user.session_id, request);
       return json(
         {
           sessions: await listActiveSessions(env, user.id, user.session_id),

@@ -352,12 +352,144 @@ export function mountAdminPage(): void {
     return box;
   };
 
+  /** 非線性滑出淡出並就地移除單條管理列，不重載整頁、不跳回頂部 */
+  const removeRowSmoothly = (node: HTMLElement, onDone?: () => void) => {
+    if (!node.isConnected) {
+      onDone?.();
+      return;
+    }
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      node.remove();
+      onDone?.();
+      return;
+    }
+    const height = node.getBoundingClientRect().height;
+    node.style.overflow = "hidden";
+    node.style.pointerEvents = "none";
+    const anim = node.animate(
+      [
+        {
+          opacity: 1,
+          transform: "translate3d(0, 0, 0) scale(1)",
+          maxHeight: `${height}px`,
+        },
+        {
+          opacity: 0,
+          transform: "translate3d(18px, 0, 0) scale(0.98)",
+          maxHeight: "0px",
+          paddingTop: "0px",
+          paddingBottom: "0px",
+          marginTop: "0px",
+          marginBottom: "0px",
+        },
+      ],
+      {
+        duration: 280,
+        easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+        fill: "forwards",
+      },
+    );
+    void anim.finished
+      .catch(() => {})
+      .finally(() => {
+        node.remove();
+        onDone?.();
+      });
+  };
+
+  const postsMoreWrap = root.querySelector<HTMLElement>(
+    "[data-role=posts-more-wrap]",
+  );
+  const postsLoadMoreBtn = root.querySelector<HTMLButtonElement>(
+    "[data-role=posts-load-more]",
+  );
+  const usersMoreWrap = root.querySelector<HTMLElement>(
+    "[data-role=users-more-wrap]",
+  );
+  const usersLoadMoreBtn = root.querySelector<HTMLButtonElement>(
+    "[data-role=users-load-more]",
+  );
+  const commentsMoreWrap = root.querySelector<HTMLElement>(
+    "[data-role=comments-more-wrap]",
+  );
+  const commentsLoadMoreBtn = root.querySelector<HTMLButtonElement>(
+    "[data-role=comments-load-more]",
+  );
+  const mediaMoreWrap = root.querySelector<HTMLElement>(
+    "[data-role=media-more-wrap]",
+  );
+  const mediaLoadMoreBtn = root.querySelector<HTMLButtonElement>(
+    "[data-role=media-load-more]",
+  );
+
+  let postsOffset = 0;
+  let postsTotalCount = 0;
+  let loadingMorePosts = false;
+  let usersOffset = 0;
+  let usersTotalCount = 0;
+  let loadingMoreUsers = false;
+  let commentsOffset = 0;
+  let commentsTotalCount = 0;
+  let loadingMoreComments = false;
+  let mediaOffset = 0;
+  let mediaTotalCount = 0;
+  let mediaTotalBytes = 0;
+  let mediaOrphanCount = 0;
+  let loadingMoreMedia = false;
+
+  const syncMoreButton = (
+    wrap: HTMLElement | null,
+    btn: HTMLButtonElement | null,
+    loaded: number,
+    total: number,
+    unit: string,
+  ) => {
+    if (!wrap || !btn) return;
+    const remaining = Math.max(0, total - loaded);
+    wrap.hidden = remaining === 0;
+    const label = btn.querySelector("span");
+    if (label) {
+      label.textContent = t(`加载更多${unit}（剩余 ${remaining}）`);
+    }
+  };
+
+  const syncPostsSummary = () => {
+    postsTotal.textContent =
+      postsTotalCount > visiblePostIds.length
+        ? t(`已显示 ${visiblePostIds.length} / 共 ${postsTotalCount} 条帖子`)
+        : t(`共 ${postsTotalCount} 条帖子`);
+    syncMoreButton(
+      postsMoreWrap,
+      postsLoadMoreBtn,
+      visiblePostIds.length,
+      postsTotalCount,
+      "帖子",
+    );
+  };
+
+  const syncCommentsSummary = () => {
+    commentsTotal.textContent =
+      commentsTotalCount > visibleCommentIds.length
+        ? t(
+            `已显示 ${visibleCommentIds.length} / 共 ${commentsTotalCount} 条评论`,
+          )
+        : t(`共 ${commentsTotalCount} 条评论`);
+    syncMoreButton(
+      commentsMoreWrap,
+      commentsLoadMoreBtn,
+      visibleCommentIds.length,
+      commentsTotalCount,
+      "评论",
+    );
+  };
+
   const renderPostRow = (
     post: AdminPostItem,
-    onDeleted: () => void,
+    onDeleted: (row: HTMLElement) => void,
     compact = false,
   ): HTMLElement => {
     const row = el("article", "admin-row");
+    row.dataset.postId = post.id;
     const main = el("div", "admin-row-main");
     if (!compact) {
       const check = document.createElement("input");
@@ -485,7 +617,7 @@ export function mountAdminPage(): void {
       try {
         await adminDeletePost(post.id);
         showToast("已删除帖子");
-        onDeleted();
+        onDeleted(row);
       } catch (error) {
         delBtn.disabled = false;
         showToast(error instanceof Error ? error.message : "删除失败");
@@ -654,9 +786,10 @@ export function mountAdminPage(): void {
 
   const renderCommentRow = (
     comment: AdminCommentItem,
-    onDeleted: () => void,
+    onDeleted: (row: HTMLElement) => void,
   ): HTMLElement => {
     const row = el("article", "admin-row");
+    row.dataset.commentId = comment.id;
     const main = el("div", "admin-row-main");
     const check = document.createElement("input");
     check.type = "checkbox";
@@ -715,7 +848,7 @@ export function mountAdminPage(): void {
       try {
         await adminDeleteComment(comment.id);
         showToast("已删除回复");
-        onDeleted();
+        onDeleted(row);
       } catch (error) {
         delBtn.disabled = false;
         showToast(error instanceof Error ? error.message : "删除失败");
@@ -783,7 +916,7 @@ export function mountAdminPage(): void {
       overviewPostsHost.replaceChildren(
         ...(data.recentPosts.length
           ? data.recentPosts.map((p) =>
-              renderPostRow(p, () => void loadOverview(), true),
+              renderPostRow(p, (row) => removeRowSmoothly(row), true),
             )
           : [emptyBox("暂无帖子。")]),
       );
@@ -801,83 +934,211 @@ export function mountAdminPage(): void {
     }
   };
 
-  const loadPosts = async () => {
-    selectedPostIds.clear();
-    visiblePostIds = [];
+  const handlePostRowDeleted = (postId: string, row: HTMLElement) => {
+    selectedPostIds.delete(postId);
+    visiblePostIds = visiblePostIds.filter((id) => id !== postId);
+    postsTotalCount = Math.max(0, postsTotalCount - 1);
+    postsOffset = Math.max(0, postsOffset - 1);
     syncPostsBatchUI();
-    postsList.replaceChildren(emptyBox("正在加载…"));
+    syncPostsSummary();
+    removeRowSmoothly(row, () => {
+      if (visiblePostIds.length === 0) {
+        postsList.replaceChildren(emptyBox("没有找到匹配的帖子。"));
+      }
+    });
+  };
+
+  const loadPosts = async (append = false) => {
+    if (append) {
+      if (loadingMorePosts || visiblePostIds.length >= postsTotalCount) return;
+      loadingMorePosts = true;
+      if (postsLoadMoreBtn) postsLoadMoreBtn.disabled = true;
+    } else {
+      selectedPostIds.clear();
+      visiblePostIds = [];
+      postsOffset = 0;
+      postsTotalCount = 0;
+      syncPostsBatchUI();
+      if (postsMoreWrap) postsMoreWrap.hidden = true;
+      postsList.replaceChildren(emptyBox("正在加载…"));
+    }
     try {
       const data = await getAdminPosts({
         q: postsSearch.value,
         handle: postsHandle.value,
         visibility: postsVisibility.value,
-        limit: 40,
+        limit: 50,
+        offset: append ? postsOffset : 0,
       });
-      visiblePostIds = data.posts.map((p) => p.id);
-      postsTotal.textContent = t(`共 ${data.total} 条帖子`);
-      postsList.replaceChildren(
-        ...(data.posts.length
-          ? data.posts.map((p) => renderPostRow(p, () => void loadPosts()))
-          : [emptyBox("没有找到匹配的帖子。")]),
+      postsTotalCount = data.total;
+      const existing = new Set(visiblePostIds);
+      const fresh = data.posts.filter((p) => !existing.has(p.id));
+      visiblePostIds.push(...fresh.map((p) => p.id));
+      postsOffset = (append ? postsOffset : 0) + data.posts.length;
+      syncPostsSummary();
+      syncPostsBatchUI();
+      const nodes = fresh.map((p) =>
+        renderPostRow(p, (row) => handlePostRowDeleted(p.id, row)),
       );
+      if (append) {
+        postsList.append(...nodes);
+      } else {
+        postsList.replaceChildren(
+          ...(nodes.length ? nodes : [emptyBox("没有找到匹配的帖子。")]),
+        );
+      }
     } catch (error) {
-      postsList.replaceChildren(
-        emptyBox(error instanceof Error ? error.message : "加载失败。"),
-      );
+      if (!append) {
+        postsList.replaceChildren(
+          emptyBox(error instanceof Error ? error.message : "加载失败。"),
+        );
+      } else {
+        showToast(error instanceof Error ? error.message : "加载更多失败");
+      }
+    } finally {
+      loadingMorePosts = false;
+      if (postsLoadMoreBtn) postsLoadMoreBtn.disabled = false;
     }
   };
 
-  const loadUsers = async () => {
-    usersList.replaceChildren(emptyBox("正在加载…"));
+  const loadUsers = async (append = false) => {
+    if (append) {
+      if (loadingMoreUsers || usersOffset >= usersTotalCount) return;
+      loadingMoreUsers = true;
+      if (usersLoadMoreBtn) usersLoadMoreBtn.disabled = true;
+    } else {
+      usersOffset = 0;
+      usersTotalCount = 0;
+      if (usersMoreWrap) usersMoreWrap.hidden = true;
+      usersList.replaceChildren(emptyBox("正在加载…"));
+    }
     try {
       const data = await getAdminUsers({
         q: usersSearch.value,
         filter: usersFilter.value,
-        limit: 40,
+        limit: 50,
+        offset: append ? usersOffset : 0,
       });
-      usersTotal.textContent = t(`共 ${data.total} 位用户`);
-      usersList.replaceChildren(
-        ...(data.users.length
-          ? data.users.map((u) => renderUserRow(u, () => void loadUsers()))
-          : [emptyBox("没有找到匹配的用户。")]),
+      usersTotalCount = data.total;
+      usersOffset = (append ? usersOffset : 0) + data.users.length;
+      usersTotal.textContent =
+        usersTotalCount > usersOffset
+          ? t(`已显示 ${usersOffset} / 共 ${usersTotalCount} 位用户`)
+          : t(`共 ${usersTotalCount} 位用户`);
+      syncMoreButton(
+        usersMoreWrap,
+        usersLoadMoreBtn,
+        usersOffset,
+        usersTotalCount,
+        "用户",
       );
+      const nodes = data.users.map((u) =>
+        renderUserRow(u, () => void loadUsers(false)),
+      );
+      if (append) {
+        usersList.append(...nodes);
+      } else {
+        usersList.replaceChildren(
+          ...(nodes.length ? nodes : [emptyBox("没有找到匹配的用户。")]),
+        );
+      }
     } catch (error) {
-      usersList.replaceChildren(
-        emptyBox(error instanceof Error ? error.message : "加载失败。"),
-      );
+      if (!append) {
+        usersList.replaceChildren(
+          emptyBox(error instanceof Error ? error.message : "加载失败。"),
+        );
+      } else {
+        showToast(error instanceof Error ? error.message : "加载更多失败");
+      }
+    } finally {
+      loadingMoreUsers = false;
+      if (usersLoadMoreBtn) usersLoadMoreBtn.disabled = false;
     }
   };
 
-  const loadComments = async () => {
-    selectedCommentIds.clear();
-    visibleCommentIds = [];
+  const handleCommentRowDeleted = (commentId: string, row: HTMLElement) => {
+    selectedCommentIds.delete(commentId);
+    visibleCommentIds = visibleCommentIds.filter((id) => id !== commentId);
+    commentsTotalCount = Math.max(0, commentsTotalCount - 1);
+    commentsOffset = Math.max(0, commentsOffset - 1);
     syncCommentsBatchUI();
-    commentsList.replaceChildren(emptyBox("正在加载…"));
+    syncCommentsSummary();
+    removeRowSmoothly(row, () => {
+      if (visibleCommentIds.length === 0) {
+        commentsList.replaceChildren(emptyBox("没有找到匹配的评论。"));
+      }
+    });
+  };
+
+  const loadComments = async (append = false) => {
+    if (append) {
+      if (loadingMoreComments || visibleCommentIds.length >= commentsTotalCount)
+        return;
+      loadingMoreComments = true;
+      if (commentsLoadMoreBtn) commentsLoadMoreBtn.disabled = true;
+    } else {
+      selectedCommentIds.clear();
+      visibleCommentIds = [];
+      commentsOffset = 0;
+      commentsTotalCount = 0;
+      syncCommentsBatchUI();
+      if (commentsMoreWrap) commentsMoreWrap.hidden = true;
+      commentsList.replaceChildren(emptyBox("正在加载…"));
+    }
     try {
       const data = await getAdminComments({
         q: commentsSearch.value,
         handle: commentsHandle.value,
         postId: filteredPost?.id,
-        limit: 40,
+        limit: 50,
+        offset: append ? commentsOffset : 0,
       });
-      visibleCommentIds = data.comments.map((c) => c.id);
-      commentsTotal.textContent = t(`共 ${data.total} 条评论`);
-      commentsList.replaceChildren(
-        ...(data.comments.length
-          ? data.comments.map((c) =>
-              renderCommentRow(c, () => void loadComments()),
-            )
-          : [emptyBox("没有找到匹配的评论。")]),
+      commentsTotalCount = data.total;
+      const existing = new Set(visibleCommentIds);
+      const fresh = data.comments.filter((c) => !existing.has(c.id));
+      visibleCommentIds.push(...fresh.map((c) => c.id));
+      commentsOffset = (append ? commentsOffset : 0) + data.comments.length;
+      syncCommentsSummary();
+      syncCommentsBatchUI();
+      const nodes = fresh.map((c) =>
+        renderCommentRow(c, (row) => handleCommentRowDeleted(c.id, row)),
       );
+      if (append) {
+        commentsList.append(...nodes);
+      } else {
+        commentsList.replaceChildren(
+          ...(nodes.length ? nodes : [emptyBox("没有找到匹配的评论。")]),
+        );
+      }
     } catch (error) {
-      commentsList.replaceChildren(
-        emptyBox(error instanceof Error ? error.message : "加载失败。"),
-      );
+      if (!append) {
+        commentsList.replaceChildren(
+          emptyBox(error instanceof Error ? error.message : "加载失败。"),
+        );
+      } else {
+        showToast(error instanceof Error ? error.message : "加载更多失败");
+      }
+    } finally {
+      loadingMoreComments = false;
+      if (commentsLoadMoreBtn) commentsLoadMoreBtn.disabled = false;
     }
+  };
+
+  const syncMediaSummary = () => {
+    mediaSummary.textContent = `${t(`共 ${mediaTotalCount} 个文件`)} · ${formatBytes(mediaTotalBytes)} · ${t(`孤儿 ${mediaOrphanCount} 个`)}`;
+    mediaPurgeOrphans.disabled = mediaOrphanCount === 0;
+    syncMoreButton(
+      mediaMoreWrap,
+      mediaLoadMoreBtn,
+      mediaOffset,
+      mediaTotalCount,
+      "媒体",
+    );
   };
 
   const renderMediaCard = (item: AdminMediaItem): HTMLElement => {
     const card = el("article", "admin-media-card");
+    card.dataset.mediaId = item.id;
     const stage = el("div", "admin-media-stage");
     const url = apiEndpoint(item.previewUrl);
 
@@ -946,7 +1207,16 @@ export function mountAdminPage(): void {
       try {
         await adminDeleteMedia(item.id);
         showToast("已彻底删除媒体文件");
-        void loadMedia();
+        mediaTotalCount = Math.max(0, mediaTotalCount - 1);
+        mediaOffset = Math.max(0, mediaOffset - 1);
+        mediaTotalBytes = Math.max(0, mediaTotalBytes - item.byteSize);
+        if (item.isOrphan) mediaOrphanCount = Math.max(0, mediaOrphanCount - 1);
+        syncMediaSummary();
+        removeRowSmoothly(card, () => {
+          if (mediaOffset === 0) {
+            mediaGrid.replaceChildren(emptyBox("没有找到匹配的媒体文件。"));
+          }
+        });
       } catch (error) {
         delBtn.disabled = false;
         showToast(error instanceof Error ? error.message : "删除失败");
@@ -959,25 +1229,48 @@ export function mountAdminPage(): void {
     return card;
   };
 
-  const loadMedia = async () => {
-    mediaGrid.replaceChildren(emptyBox("正在加载…"));
+  const loadMedia = async (append = false) => {
+    if (append) {
+      if (loadingMoreMedia || mediaOffset >= mediaTotalCount) return;
+      loadingMoreMedia = true;
+      if (mediaLoadMoreBtn) mediaLoadMoreBtn.disabled = true;
+    } else {
+      mediaOffset = 0;
+      mediaTotalCount = 0;
+      if (mediaMoreWrap) mediaMoreWrap.hidden = true;
+      mediaGrid.replaceChildren(emptyBox("正在加载…"));
+    }
     try {
       const data = await getAdminMedia({
         q: mediaSearch.value,
         kind: mediaKind.value,
         limit: 48,
+        offset: append ? mediaOffset : 0,
       });
-      mediaSummary.textContent = `${t(`共 ${data.total} 个文件`)} · ${formatBytes(data.totalBytes)} · ${t(`孤儿 ${data.orphanCount} 个`)}`;
-      mediaPurgeOrphans.disabled = data.orphanCount === 0;
-      mediaGrid.replaceChildren(
-        ...(data.items.length
-          ? data.items.map(renderMediaCard)
-          : [emptyBox("没有找到匹配的媒体文件。")]),
-      );
+      mediaTotalCount = data.total;
+      mediaTotalBytes = data.totalBytes;
+      mediaOrphanCount = data.orphanCount;
+      mediaOffset = (append ? mediaOffset : 0) + data.items.length;
+      syncMediaSummary();
+      const cards = data.items.map(renderMediaCard);
+      if (append) {
+        mediaGrid.append(...cards);
+      } else {
+        mediaGrid.replaceChildren(
+          ...(cards.length ? cards : [emptyBox("没有找到匹配的媒体文件。")]),
+        );
+      }
     } catch (error) {
-      mediaGrid.replaceChildren(
-        emptyBox(error instanceof Error ? error.message : "加载失败。"),
-      );
+      if (!append) {
+        mediaGrid.replaceChildren(
+          emptyBox(error instanceof Error ? error.message : "加载失败。"),
+        );
+      } else {
+        showToast(error instanceof Error ? error.message : "加载更多失败");
+      }
+    } finally {
+      loadingMoreMedia = false;
+      if (mediaLoadMoreBtn) mediaLoadMoreBtn.disabled = false;
     }
   };
 
@@ -1396,11 +1689,52 @@ export function mountAdminPage(): void {
     try {
       const res = await adminBatchPosts(ids, action);
       showToast(`${t(doneText)}（${res.affected}）`);
-      void loadPosts();
+      const idSet = new Set(ids);
+      selectedPostIds.clear();
+      if (action === "delete") {
+        visiblePostIds = visiblePostIds.filter((id) => !idSet.has(id));
+        postsTotalCount = Math.max(0, postsTotalCount - res.affected);
+        postsOffset = Math.max(0, postsOffset - ids.length);
+        syncPostsSummary();
+        syncPostsBatchUI();
+        for (const id of ids) {
+          const row = postsList.querySelector<HTMLElement>(
+            `.admin-row[data-post-id="${CSS.escape(id)}"]`,
+          );
+          if (row) {
+            removeRowSmoothly(row, () => {
+              if (visiblePostIds.length === 0) {
+                postsList.replaceChildren(emptyBox("没有找到匹配的帖子。"));
+              }
+            });
+          }
+        }
+      } else {
+        for (const id of ids) {
+          const row = postsList.querySelector<HTMLElement>(
+            `.admin-row[data-post-id="${CSS.escape(id)}"]`,
+          );
+          if (!row) continue;
+          const tag = row.querySelector<HTMLElement>(".admin-tag");
+          if (tag) tag.textContent = visibilityLabel(action);
+          const sel = row.querySelector<HTMLSelectElement>(
+            ".admin-inline-select",
+          );
+          if (sel) sel.value = action;
+          const chk = row.querySelector<HTMLInputElement>(".admin-row-check");
+          if (chk) chk.checked = false;
+        }
+        syncPostsBatchUI();
+      }
     } catch (error) {
       showToast(error instanceof Error ? error.message : "批量操作失败");
     }
   };
+
+  postsLoadMoreBtn?.addEventListener("click", () => void loadPosts(true));
+  usersLoadMoreBtn?.addEventListener("click", () => void loadUsers(true));
+  commentsLoadMoreBtn?.addEventListener("click", () => void loadComments(true));
+  mediaLoadMoreBtn?.addEventListener("click", () => void loadMedia(true));
 
   postsBatchPrivate.addEventListener(
     "click",
@@ -1457,7 +1791,25 @@ export function mountAdminPage(): void {
     try {
       const res = await adminBatchDeleteComments(ids);
       showToast(`${t("已批量删除回复")}（${res.affected}）`);
-      void loadComments();
+      const idSet = new Set(ids);
+      selectedCommentIds.clear();
+      visibleCommentIds = visibleCommentIds.filter((id) => !idSet.has(id));
+      commentsTotalCount = Math.max(0, commentsTotalCount - res.affected);
+      commentsOffset = Math.max(0, commentsOffset - ids.length);
+      syncCommentsSummary();
+      syncCommentsBatchUI();
+      for (const id of ids) {
+        const row = commentsList.querySelector<HTMLElement>(
+          `.admin-row[data-comment-id="${CSS.escape(id)}"]`,
+        );
+        if (row) {
+          removeRowSmoothly(row, () => {
+            if (visibleCommentIds.length === 0) {
+              commentsList.replaceChildren(emptyBox("没有找到匹配的评论。"));
+            }
+          });
+        }
+      }
     } catch (error) {
       showToast(error instanceof Error ? error.message : "批量删除失败");
     }

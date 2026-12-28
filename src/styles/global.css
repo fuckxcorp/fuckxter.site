@@ -1095,6 +1095,15 @@ body {
   text-decoration: none;
 }
 
+.inline-mention {
+  color: #0057b8;
+  font-weight: 700;
+}
+
+[data-theme="dark"] .inline-mention {
+  color: #60a5fa;
+}
+
 .inline-link:hover {
   text-decoration: underline;
 }
@@ -3041,6 +3050,10 @@ html.i18n-pending body {
     opacity: 1;
     transform: scale(1.04);
   }
+}
+
+.avatar.has-avatar-image .avatar-fallback {
+  opacity: 0;
 }
 
 [data-avatar-frame] {

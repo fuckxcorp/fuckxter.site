@@ -39,7 +39,11 @@ export const authRoutes: RouteHandler = async ({
     parts[2] === "verified-config" &&
     method === "GET"
   ) {
-    return json({ config: await getVerifiedStoreConfig(env) }, request, env);
+    return json({ config: await getVerifiedStoreConfig(env) }, request, env, {
+      headers: {
+        "Cache-Control": "public, max-age=120, stale-while-revalidate=600",
+      },
+    });
   }
 
   if (

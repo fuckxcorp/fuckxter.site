@@ -713,31 +713,47 @@ export async function setPinnedPost(
 
 function describeUserAgent(ua: string | null): string {
   const raw = (ua ?? "").trim();
-  if (!raw) return "未知设备";
-  const os = /iPhone/i.test(raw)
+  if (!raw) return "历史登录会话";
+  const os = /iPhone|iPod/i.test(raw)
     ? "iPhone"
     : /iPad/i.test(raw)
       ? "iPad"
-      : /Mac OS X|Macintosh/i.test(raw)
-        ? "macOS"
-        : /Windows/i.test(raw)
-          ? "Windows"
-          : /Android/i.test(raw)
-            ? "Android"
-            : /Linux/i.test(raw)
-              ? "Linux"
-              : "其他系统";
-  const browser = /Edg\//i.test(raw)
-    ? "Edge"
-    : /Firefox\//i.test(raw)
-      ? "Firefox"
-      : /Chrome\//i.test(raw) && !/Chromium/i.test(raw)
-        ? "Chrome"
-        : /Safari\//i.test(raw) && !/Chrome/i.test(raw)
-          ? "Safari"
-          : /curl\//i.test(raw)
-            ? "CLI / API"
-            : "浏览器";
+      : /HarmonyOS|OpenHarmony/i.test(raw)
+        ? "HarmonyOS"
+        : /Android/i.test(raw)
+          ? "Android"
+          : /CrOS/i.test(raw)
+            ? "ChromeOS"
+            : /Mac OS X|Macintosh|macOS/i.test(raw)
+              ? "macOS"
+              : /Windows/i.test(raw)
+                ? "Windows"
+                : /Linux|X11|Ubuntu/i.test(raw)
+                  ? "Linux"
+                  : "桌面/移动设备";
+  const browser = /MicroMessenger/i.test(raw)
+    ? "微信浏览器"
+    : /QQBrowser|QQ\//i.test(raw)
+      ? "QQ 浏览器"
+      : /Edg\/|EdgiOS|EdgA/i.test(raw)
+        ? "Edge"
+        : /OPR\/|Opera/i.test(raw)
+          ? "Opera"
+          : /SamsungBrowser/i.test(raw)
+            ? "Samsung Internet"
+            : /Arc\//i.test(raw)
+              ? "Arc"
+              : /Firefox\/|FxiOS/i.test(raw)
+                ? "Firefox"
+                : /Chrome\/|CriOS|Chromium/i.test(raw)
+                  ? "Chrome"
+                  : /Safari\//i.test(raw)
+                    ? "Safari"
+                    : /curl\/|undici|node/i.test(raw)
+                      ? "CLI / API"
+                      : /AppleWebKit/i.test(raw)
+                        ? "WebKit 浏览器"
+                        : "浏览器";
   return `${os} · ${browser}`;
 }
 
@@ -748,7 +764,7 @@ export async function listActiveSessions(
 ): Promise<SessionItem[]> {
   const now = Date.now();
   const res = await env.DB.prepare(
-    `SELECT id, user_agent, created_at, expires_at
+    `SELECT id, user_agent, ip_address, ip_location, last_seen_at, created_at, expires_at
      FROM sessions
      WHERE user_id = ? AND expires_at > ?
      ORDER BY created_at DESC
@@ -758,6 +774,9 @@ export async function listActiveSessions(
     .all<{
       id: string;
       user_agent: string | null;
+      ip_address: string | null;
+      ip_location: string | null;
+      last_seen_at: number | null;
       created_at: number;
       expires_at: number;
     }>();
@@ -766,6 +785,11 @@ export async function listActiveSessions(
     id: row.id,
     userAgent: row.user_agent ?? "",
     deviceLabel: describeUserAgent(row.user_agent),
+    ipAddress: row.ip_address ?? null,
+    ipLocation: row.ip_location ?? null,
+    lastSeenAt: row.last_seen_at
+      ? new Date(row.last_seen_at).toISOString()
+      : null,
     createdAt: new Date(row.created_at).toISOString(),
     expiresAt: new Date(row.expires_at).toISOString(),
     isCurrent: row.id === currentSessionId,
